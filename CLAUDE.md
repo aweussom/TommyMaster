@@ -3,7 +3,7 @@
 - Saved in projects, so never renamed or reordered: the parameter ids in `source/PluginProcessor.h`, new ones at the end. Nothing is saved
   by a user yet (2026-12-19): until the first install is used, ids may still change.
 - The factory presets (`source/Presets.h`) are the host's program numbers and are picked by name: never renumbered or renamed, new ones
-  at the end. Number 0 is the defaults. `docs/TommyMaster-presets.tsv` is shipped and checked like the parameter table.
+  at the end. Number 1, Moderate (-11), is the defaults: a new copy starts there (the user, 2026-12-19; until then number 0). `docs/TommyMaster-presets.tsv` is shipped and checked like the parameter table.
 - A section is the id up to the first underscore, its switch `<section>_on` (JJazzLab folds by these, as for TommyFX); a gesture on a
   section's control switches it on.
 - `docs/TommyMaster-parameters.tsv` is shipped in the bundle (`Contents/Resources`); a test checks it is the plug-in's own; write it again
