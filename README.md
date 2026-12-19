@@ -14,6 +14,10 @@ and lets nothing out above the ceiling. GPL-3.0-or-later.
 | Louder | Airwindows NC-17: louder by saturating, 3 dB to begin with. |
 | Limiter | Last: no peak above the ceiling (-1 dBTP), between the samples either (true peak, four times the rate). 3 ms look-ahead; it lets go quickly after a short peak and slowly when it has been holding a loud passage. |
 
+Presets (the menu top right, and the host's programs; `docs/TommyMaster-presets.tsv`): **Loud (-9)** as it starts, **Moderate (-11)**,
+**Streaming (-14)** (no NC-17: services turn it down to -14 anyway), **Limiter Only** (auto level and limiter, the sound untouched) and
+**Gentle** (-12, less glue and tape, no NC-17). A preset sets every control.
+
 The panel shows the loudness (short-term, momentary, integrated since playing started), the true peak, what the auto level gives and what
 the limiter takes. A host that draws its own panel can read the same as read-only parameters: `limit_reduction`, `level_gain`,
 `meter_momentary`, `meter_short`, `meter_integrated`, `meter_true_peak` (`docs/TommyMaster-parameters.tsv`, column 8 says `meter`).

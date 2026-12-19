@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "Presets.h"
 #include "Airwindows.h"
 #include "Eq.h"
 #include "Loudness.h"
@@ -46,10 +47,13 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return "Master"; }
+    // the factory presets (Presets.h) are the host's programs
+    int getNumPrograms() override { return int (presets::factory().size()); }
+    int getCurrentProgram() override { return program_; }
+    void setCurrentProgram (int index) override; // the one in force again changes nothing, so a restored project keeps its own settings
+    const juce::String getProgramName (int index) override;
+    /** Sets every control from a factory preset, even the one in force (the panel's choice). */
+    void chooseFactory (int index);
     void changeProgramName (int, const juce::String&) override {}
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
@@ -89,6 +93,7 @@ private:
     master::TruePeak peakL_, peakR_;                    // of what comes out, for the meter
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> gain_ { 1.0f }; // input and leveller together
     double levelDb_ = 0;                                // the leveller's own gain
+    int program_ = 0;
     // the leveller looks at what comes IN, over the last kHistory blocks of 100 ms (gated as R128's integrated), and at what the chain does
     // to the level on average: no loop around a 3 s output reading, which rode the song's own verses and phrases (TODONT.md)
     static constexpr int kHistory = 300;

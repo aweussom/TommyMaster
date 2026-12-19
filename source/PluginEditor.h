@@ -37,5 +37,6 @@ private:
     std::vector<Box> boxes_;
     std::vector<Knob> knobs_;
     PluginProcessor::Reading shown_;
+    juce::ComboBox presets_; // the factory presets, top right
     juce::TooltipWindow tips_ { this };
 };

@@ -356,6 +356,7 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& dest)
     auto tree = state.copyState();
     for (const auto* id : ids::meters) // meters, not settings
         tree.removeChild (tree.getChildWithProperty ("id", id), nullptr);
+    tree.setProperty ("program", program_, nullptr);
     if (const auto xml = tree.createXml())
         copyXmlToBinary (*xml, dest);
 }
@@ -363,7 +364,40 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& dest)
 void PluginProcessor::setStateInformation (const void* data, int size)
 {
     if (const auto xml = getXmlFromBinary (data, size); xml != nullptr && xml->hasTagName (state.state.getType()))
-        state.replaceState (juce::ValueTree::fromXml (*xml));
+    {
+        const auto tree = juce::ValueTree::fromXml (*xml);
+        // the program first: a host that then sets its program to the same number changes nothing
+        program_ = juce::jlimit (0, getNumPrograms() - 1, int (tree.getProperty ("program", 0)));
+        state.replaceState (tree);
+    }
+}
+
+void PluginProcessor::setCurrentProgram (int index)
+{
+    if (index != program_)
+        chooseFactory (index);
+}
+
+void PluginProcessor::chooseFactory (int index)
+{
+    if (!juce::isPositiveAndBelow (index, getNumPrograms()))
+        return;
+    const auto& preset = presets::factory()[size_t (index)];
+    for (const auto* id : ids::all)
+    {
+        auto* q = state.getParameter (id);
+        float value = q->convertFrom0to1 (q->getDefaultValue());
+        for (const auto& [name, v] : preset.values)
+            if (juce::String (name) == id)
+                value = v;
+        q->setValueNotifyingHost (q->convertTo0to1 (value)); // no gesture: a section it leaves off stays off
+    }
+    program_ = index;
+}
+
+const juce::String PluginProcessor::getProgramName (int index)
+{
+    return juce::isPositiveAndBelow (index, getNumPrograms()) ? juce::String (presets::factory()[size_t (index)].name) : juce::String();
 }
 
 juce::AudioProcessorEditor* PluginProcessor::createEditor() { return new PluginEditor (*this); }

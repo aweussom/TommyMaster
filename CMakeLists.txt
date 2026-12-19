@@ -42,6 +42,8 @@ add_custom_target(parameter_table ALL
   COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/TommyMaster_artefacts/$<CONFIG>/VST3/TommyMaster.vst3/Contents/Resources"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/docs/TommyMaster-parameters.tsv"
     "${CMAKE_CURRENT_BINARY_DIR}/TommyMaster_artefacts/$<CONFIG>/VST3/TommyMaster.vst3/Contents/Resources/"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/docs/TommyMaster-presets.tsv"
+    "${CMAKE_CURRENT_BINARY_DIR}/TommyMaster_artefacts/$<CONFIG>/VST3/TommyMaster.vst3/Contents/Resources/"
   VERBATIM)
 add_dependencies(TommyMaster_VST3 parameter_table)
 

@@ -5,6 +5,7 @@
 #include <catch2/catch_approx.hpp>
 
 #include <random>
+#include <set>
 
 using Catch::Approx;
 
@@ -328,7 +329,74 @@ TEST_CASE ("The parameter table shipped in the bundle is the plug-in's own", "[p
     CHECK (docsTable().loadFileAsString().replace ("\r\n", "\n") == parameterTable());
 }
 
-TEST_CASE ("The parameter list", "[.params]") { CHECK (docsTable().replaceWithText (parameterTable())); }
+juce::String presetTable()
+{
+    juce::String out = "program\tname\tvalues (id=value; every other control at its default)\n";
+    for (size_t i = 0; i < presets::factory().size(); ++i)
+    {
+        const auto& f = presets::factory()[i];
+        juce::StringArray values;
+        for (const auto& [id, v] : f.values)
+            values.add (juce::String (id) + "=" + juce::String (v));
+        out << int (i) << "\t" << f.name << "\t" << values.joinIntoString ("; ") << "\n";
+    }
+    return out;
+}
+
+juce::File docsPresets() { return docsTable().getSiblingFile ("TommyMaster-presets.tsv"); }
+
+TEST_CASE ("The parameter list", "[.params]")
+{
+    CHECK (docsTable().replaceWithText (parameterTable()));
+    CHECK (docsPresets().replaceWithText (presetTable()));
+}
+
+TEST_CASE ("The preset table shipped in the bundle is the plug-in's own", "[params]")
+{
+    // program numbers and names are stored by songs and picked by hosts: never renumbered or renamed, new ones come last
+    REQUIRE (docsPresets().existsAsFile());
+    CHECK (docsPresets().loadFileAsString().replace ("\r\n", "\n") == presetTable());
+}
+
+TEST_CASE ("Every factory preset names real controls, in range, and sets every control; number 0 is a new copy; the program is saved")
+{
+    PluginProcessor p;
+    p.prepareToPlay (kRate, 256);
+    std::set<juce::String> names;
+    for (int i = p.getNumPrograms() - 1; i >= 0; --i) // backwards: 0 comes last, after the others changed things
+    {
+        const auto& f = presets::factory()[size_t (i)];
+        INFO (f.name);
+        CHECK (names.insert (f.name).second);
+        CHECK (p.getProgramName (i) == juce::String (f.name));
+        for (const auto& [id, v] : f.values)
+        {
+            auto* q = dynamic_cast<juce::RangedAudioParameter*> (p.state.getParameter (id));
+            REQUIRE (q != nullptr);
+            CHECK (v >= q->getNormalisableRange().start);
+            CHECK (v <= q->getNormalisableRange().end);
+        }
+        p.setCurrentProgram (i);
+        CHECK (p.getCurrentProgram() == i);
+        for (const auto* id : ids::all)
+        {
+            auto* q = dynamic_cast<juce::RangedAudioParameter*> (p.state.getParameter (id));
+            float want = q->convertFrom0to1 (q->getDefaultValue());
+            for (const auto& [named, v] : f.values)
+                if (juce::String (named) == id)
+                    want = v;
+            INFO (id);
+            CHECK (q->convertFrom0to1 (q->getValue()) == Approx (want).margin (1e-3));
+        }
+    }
+    p.setCurrentProgram (2);
+    juce::MemoryBlock saved;
+    p.getStateInformation (saved);
+    PluginProcessor q;
+    q.setStateInformation (saved.getData(), int (saved.getSize()));
+    CHECK (q.getCurrentProgram() == 2);
+    CHECK (meter (q, ids::levelTarget) == Approx (-14));
+}
 
 
 TEST_CASE ("A picture of the panel", "[.snapshot]")

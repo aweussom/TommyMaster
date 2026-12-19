@@ -84,6 +84,15 @@ PluginEditor::PluginEditor (PluginProcessor& p) : AudioProcessorEditor (p), proc
         s.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
         s.setBounds (cell (k.x, k.y).reduced (4, 0));
     }
+    for (int i = 0; i < p.getNumPrograms(); ++i)
+        presets_.addItem (p.getProgramName (i), i + 1);
+    presets_.setSelectedId (p.getCurrentProgram() + 1, juce::dontSendNotification);
+    presets_.setTooltip ("Factory presets: how loud, and how much of the sound. Every control is set; turn any of them afterwards.");
+    presets_.onChange = [this] {
+        if (presets_.getSelectedId() > 0)
+            processor_.chooseFactory (presets_.getSelectedId() - 1);
+    };
+    addAndMakeVisible (presets_);
     setSize (kWidth, cell (0, 3).getBottom() + 4 + kMargin);
     shown_ = processor_.reading();
     startTimerHz (30);
@@ -103,6 +112,8 @@ static juce::String reductionText (float db) { return (db < 0.05f ? juce::String
 
 void PluginEditor::timerCallback()
 {
+    if (presets_.getSelectedId() != processor_.getCurrentProgram() + 1) // the host chose one
+        presets_.setSelectedId (processor_.getCurrentProgram() + 1, juce::dontSendNotification);
     const auto now = processor_.reading();
     auto moved = [] (float a, float b) { return std::abs (a - b) > 0.05f; };
     if (moved (now.reduction, shown_.reduction) || moved (now.gain, shown_.gain) || moved (now.momentary, shown_.momentary) || moved (now.shortTerm, shown_.shortTerm)
@@ -122,6 +133,7 @@ void PluginEditor::mouseDown (const juce::MouseEvent& e)
 
 void PluginEditor::resized()
 {
+    presets_.setBounds (getWidth() - kMargin - 200, 10, 200, 26);
     for (auto& b : boxes_)
         b.on->setBounds (b.area.getRight() - 38, b.area.getY() + 3, 34, 20); // narrow: LOUDER's title must fit beside it in one cell
 }
@@ -133,9 +145,6 @@ void PluginEditor::paint (juce::Graphics& g)
     g.setColour (text);
     g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
     g.drawText ("TOMMYMASTER", kMargin, 10, 220, 26, juce::Justification::centredLeft);
-    g.setColour (dim);
-    g.setFont (juce::FontOptions (12.0f));
-    g.drawText ("the whole mix", getWidth() - kMargin - 120, 10, 120, 26, juce::Justification::centredRight);
     auto frame = [&] (juce::Rectangle<int> b, const char* title) {
         g.setColour (panel);
         g.fillRoundedRectangle (b.toFloat(), 6.0f);
