@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "PluginProcessor.h"
+
+#include "PluginEditor.h"
+
+namespace
+{
+constexpr double kFadeSeconds = 0.02;     // a section switched on or off fades in or out, so it never clicks
+constexpr double kQuiet = -50;            // LUFS in: under it the leveller holds still (a pause, the end of a song)
+constexpr double kLevelLow = -12, kLevelHigh = 24; // dB: how far the leveller goes
+constexpr double kDeadBand = 0.5;         // LU: closer to the target than this, it leaves the level alone
+constexpr double kUpPerBlock = 0.2, kDownPerBlock = 0.4; // dB per 100 ms at most: up 2 dB a second, down 4
+constexpr double kHoldAbove = 6;          // dB the chain takes off the level it was given (saturation and limiting): more, and it raises no further
+
+juce::AudioProcessorValueTreeState::ParameterLayout layout()
+{
+    using namespace juce;
+    AudioProcessorValueTreeState::ParameterLayout l;
+    auto number = [&] (const char* id, const char* name, float lo, float hi, float value, const char* unit, int decimals, float centre = 0) {
+        NormalisableRange<float> range (lo, hi);
+        if (centre > 0)
+            range.setSkewForCentre (centre);
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, range, value,
+            AudioParameterFloatAttributes().withLabel (unit).withStringFromValueFunction (
+                [decimals, unit = String (unit)] (float v, int) { return String (v, decimals) + (unit.isEmpty() ? "" : " " + unit); })));
+    };
+    auto toggle = [&] (const char* id, const char* name, bool value) { l.add (std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, name, value)); };
+    auto meter = [&] (const char* id, const char* name, float lo, float hi, float value, const char* unit, AudioProcessorParameter::Category kind) {
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> (lo, hi), value,
+            AudioParameterFloatAttributes()
+                .withLabel (unit)
+                .withAutomatable (false)
+                .withCategory (kind) // VST3: read-only
+                .withStringFromValueFunction ([unit = String (unit)] (float v, int) { return String (v, 1) + " " + unit; })));
+    };
+    toggle (ids::levelOn, "Auto Level", true);
+    number (ids::levelTarget, "Auto Level Target", -16, -6, -9, "LUFS", 1);
+    number (ids::input, "Input", -24, 24, 0, "dB", 1);
+    toggle (ids::eqOn, "EQ", false);
+    number (ids::eqLowCut, "EQ Low Cut", 20, 500, 20, "Hz", 0, 80);
+    number (ids::eqLowHz, "EQ Low Frequency", 40, 400, 100, "Hz", 0, 120);
+    number (ids::eqLowDb, "EQ Low Gain", -15, 15, 0, "dB", 1);
+    number (ids::eqMidHz, "EQ Mid Frequency", 200, 8000, 1000, "Hz", 0, 1200);
+    number (ids::eqMidDb, "EQ Mid Gain", -15, 15, 0, "dB", 1);
+    number (ids::eqMidQ, "EQ Mid Width", 0.3f, 4, 0.7f, "Q", 2, 1);
+    number (ids::eqHighHz, "EQ High Frequency", 2000, 16000, 8000, "Hz", 0, 6000);
+    number (ids::eqHighDb, "EQ High Gain", -15, 15, 0, "dB", 1);
+    toggle (ids::glueOn, "Glue", true);
+    number (ids::glueAmount, "Glue Amount", 0, 100, 40, "%", 0);
+    toggle (ids::tapeOn, "Tape", true);
+    number (ids::tapeDrive, "Tape Drive", 0, 100, 50, "%", 0);
+    toggle (ids::airOn, "Air", true);
+    number (ids::airAmount, "Air Amount", 0, 100, 55, "%", 0);
+    toggle (ids::louderOn, "Louder", true);
+    number (ids::louderDb, "Louder Amount", 0, 12, 3, "dB", 1);
+    toggle (ids::limitOn, "Limiter", true);
+    number (ids::limitCeiling, "Limiter Ceiling", -3, 0, -1, "dBTP", 1);
+    using C = AudioProcessorParameter;
+    meter (ids::limitReduction, "Limiter Reduction", 0, 24, 0, "dB", C::compressorLimiterGainReductionMeter);
+    meter (ids::levelGain, "Auto Level Gain", -12, 24, 0, "dB", C::otherMeter);
+    meter (ids::meterMomentary, "Loudness Momentary", -70, 0, -70, "LUFS", C::otherMeter);
+    meter (ids::meterShort, "Loudness Short-Term", -70, 0, -70, "LUFS", C::otherMeter);
+    meter (ids::meterIntegrated, "Loudness Integrated", -70, 0, -70, "LUFS", C::otherMeter);
+    meter (ids::meterTruePeak, "True Peak", -70, 6, -70, "dBTP", C::outputMeter);
+    return l;
+}
+} // namespace
+
+PluginProcessor::PluginProcessor()
+    : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo()).withOutput ("Output", juce::AudioChannelSet::stereo())),
+      state (*this, nullptr, "TommyMaster", layout())
+{
+    for (size_t i = 0; i < raw_.size(); ++i)
+        raw_[i] = state.getRawParameterValue (ids::all[i]);
+    for (size_t i = 0; i < meters_.size(); ++i)
+    {
+        meters_[i] = state.getParameter (ids::meters[i]);
+        meterIndex_[i] = meters_[i]->getParameterIndex();
+    }
+    for (size_t i = 2; i < shown_.size(); ++i)
+        shown_[i] = -70; // LUFS and dBTP: nothing yet
+    for (auto* parameter : getParameters())
+        parameter->addListener (this);
+    glue_ = aw::make_ButterComp2(), glueEmpty_ = aw::make_ButterComp2();
+    tape_ = aw::make_ToTape9(), tapeEmpty_ = aw::make_ToTape9();
+    air_ = aw::make_Air4(), airEmpty_ = aw::make_Air4();
+    louder_ = aw::make_NCSeventeen(), louderEmpty_ = aw::make_NCSeventeen();
+    limit_.prepare (rate_);
+    setLatencySamples (limit_.latency());
+}
+
+PluginProcessor::~PluginProcessor()
+{
+    for (auto* parameter : getParameters())
+        parameter->removeListener (this);
+}
+
+void PluginProcessor::parameterValueChanged (int, float) {}
+
+void PluginProcessor::parameterGestureChanged (int index, bool starting)
+{
+    // a user who takes hold of a section's control switches the section on; automation and a host's own settings do not (no gesture)
+    if (!starting || std::find (meterIndex_.begin(), meterIndex_.end(), index) != meterIndex_.end())
+        return;
+    const auto* parameter = dynamic_cast<const juce::AudioProcessorParameterWithID*> (getParameters()[index]);
+    if (parameter == nullptr)
+        return;
+    const auto id = parameter->paramID;
+    const auto onId = id.upToFirstOccurrenceOf ("_", false, false) + "_on";
+    if (id != onId)
+        if (auto* on = state.getParameter (onId); on != nullptr && on->getValue() < 0.5f)
+            on->setValueNotifyingHost (1.0f);
+}
+
+bool PluginProcessor::isBusesLayoutSupported (const BusesLayout& l) const
+{
+    const auto in = l.getMainInputChannelSet();
+    return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo() && (in == juce::AudioChannelSet::stereo() || in == juce::AudioChannelSet::mono());
+}
+
+void PluginProcessor::prepareToPlay (double rate, int)
+{
+    rate_ = rate;
+    for (auto* e : { glue_.get(), glueEmpty_.get(), tape_.get(), tapeEmpty_.get(), air_.get(), airEmpty_.get(), louder_.get(), louderEmpty_.get() })
+        e->setSampleRate (float (rate));
+    eq_.prepare (rate);
+    limit_.prepare (rate);
+    in_.prepare (rate);
+    out_.prepare (rate);
+    peakL_.clear();
+    peakR_.clear();
+    for (int s = 0; s < kSections; ++s)
+        startEmpty (s);
+    apply();
+    fade_ = { on (ids::eqOn) ? 1.0f : 0.0f, on (ids::glueOn) ? 1.0f : 0.0f, on (ids::tapeOn) ? 1.0f : 0.0f, on (ids::airOn) ? 1.0f : 0.0f,
+              on (ids::louderOn) ? 1.0f : 0.0f };
+    gain_.reset (rate, 0.1);
+    gain_.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (float (get (ids::input) + levelDb_)));
+    setLatencySamples (limit_.latency());
+}
+
+void PluginProcessor::startEmpty (int section)
+{
+    switch (section)
+    {
+        case 0: eq_.clear(); break;
+        case 1: aw::copy_ButterComp2 (*glue_, *glueEmpty_); break;
+        case 2: aw::copy_ToTape9 (*tape_, *tapeEmpty_); break;
+        case 3: aw::copy_Air4 (*air_, *airEmpty_); break;
+        default: aw::copy_NCSeventeen (*louder_, *louderEmpty_); break;
+    }
+}
+
+void PluginProcessor::apply()
+{
+    eq_.set ({ get (ids::eqLowCut), get (ids::eqLowHz), get (ids::eqLowDb), get (ids::eqMidHz), get (ids::eqMidDb), get (ids::eqMidQ), get (ids::eqHighHz),
+               get (ids::eqHighDb) });
+    // the Airwindows effects' own controls, 0 to 1; what is not ours to turn stays where the listening page had it (common/TODO.md)
+    glue_->setParameter (0, 0.01f * get (ids::glueAmount));
+    glue_->setParameter (1, 0.5f); // its output: as it is
+    glue_->setParameter (2, 1.0f); // all of it
+    for (int i = 0; i < 9; ++i)
+        tape_->setParameter (i, i == 0 ? 0.01f * get (ids::tapeDrive) : 0.5f); // ToTape9: input, then his defaults
+    air_->setParameter (0, 0.01f * get (ids::airAmount));
+    air_->setParameter (1, 0.5f);
+    air_->setParameter (2, 0.52f);
+    air_->setParameter (3, 1.0f);
+    louder_->setParameter (0, get (ids::louderDb) / 24.0f); // NC-17's LOUDER goes to 24 dB
+    louder_->setParameter (1, 1.0f);
+    limit_.setCeiling (get (ids::limitCeiling));
+}
+
+void PluginProcessor::run (int section, float* l, float* r, int n)
+{
+    float* io[] { l, r };
+    switch (section)
+    {
+        case 0: eq_.process (l, r, n); break;
+        case 1: glue_->processReplacing (io, io, n); break;
+        case 2: tape_->processReplacing (io, io, n); break;
+        case 3: air_->processReplacing (io, io, n); break;
+        default: louder_->processReplacing (io, io, n); break;
+    }
+}
+
+void PluginProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    bypassed_ = true;
+    if (getTotalNumInputChannels() < 2 && buffer.getNumChannels() > 1)
+        buffer.copyFrom (1, 0, buffer, 0, 0, buffer.getNumSamples());
+    limit_.takeLowest();
+    meters (buffer.getNumSamples()); // nothing is limited: the meter falls
+}
+
+void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();
+    if (getTotalNumInputChannels() < 2)
+        buffer.copyFrom (1, 0, buffer, 0, 0, n);
+    bool playing = wasPlaying_;
+    if (auto* head = getPlayHead())
+        if (const auto position = head->getPosition())
+            playing = position->getIsPlaying();
+    if ((playing && !wasPlaying_) || resetAsked_.exchange (false)) // a piece starts: its integrated loudness starts again
+        out_.resetIntegrated();
+    wasPlaying_ = playing;
+    apply();
+
+    if (bypassed_) // back from the host's bypass: every section starts empty and fades in
+    {
+        bypassed_ = false;
+        fade_.fill (0);
+        limit_.clear();
+    }
+    const std::array<bool, kSections> now { on (ids::eqOn), on (ids::glueOn), on (ids::tapeOn), on (ids::airOn), on (ids::louderOn) };
+    const float step = float (1 / (kFadeSeconds * rate_));
+    for (int at = 0; at < n; at += kChunk)
+    {
+        const int m = juce::jmin (kChunk, n - at);
+        float* l = buffer.getWritePointer (0, at);
+        float* r = buffer.getWritePointer (1, at);
+        in_.process (l, r, m);
+        gain_.setTargetValue (juce::Decibels::decibelsToGain (float (get (ids::input) + levelDb_)));
+        for (int i = 0; i < m; ++i)
+        {
+            const float g = gain_.getNextValue();
+            l[i] *= g;
+            r[i] *= g;
+        }
+        for (int s = 0; s < kSections; ++s)
+        {
+            float& f = fade_[size_t (s)];
+            if (f == 0 && !now[size_t (s)])
+                continue;
+            if (f == 0) // switched on: it starts empty
+                startEmpty (s);
+            if (f == 1 && now[size_t (s)])
+                run (s, l, r, m);
+            else // switched on or off: from one to the other over kFadeSeconds
+            {
+                std::copy (l, l + m, wetL_.data());
+                std::copy (r, r + m, wetR_.data());
+                run (s, wetL_.data(), wetR_.data(), m);
+                for (int i = 0; i < m; ++i)
+                {
+                    f = juce::jlimit (0.0f, 1.0f, f + (now[size_t (s)] ? step : -step));
+                    l[i] += f * (wetL_[size_t (i)] - l[i]);
+                    r[i] += f * (wetR_[size_t (i)] - r[i]);
+                }
+            }
+        }
+        limit_.process (l, r, m, on (ids::limitOn));
+        out_.process (l, r, m);
+        for (int i = 0; i < m; ++i)
+        {
+            float pl = 0, pr = 0;
+            peakL_.push (l[i], pl);
+            peakR_.push (r[i], pr);
+            truePeakHold_ = std::max ({ truePeakHold_, pl, pr });
+        }
+        if (out_.takeNewBlock())
+            level (m);
+    }
+    meters (n);
+}
+
+void PluginProcessor::level (int)
+{
+    // every 100 ms: the gain before everything moves a little toward what makes the output's short-term loudness the target
+    if (!on (ids::levelOn))
+    {
+        levelDb_ += std::clamp (-levelDb_, -kDownPerBlock, kDownPerBlock); // back to as it came
+        return;
+    }
+    if (in_.momentary() < kQuiet) // a pause or the end: hold, so the next sound does not come in too loud
+        return;
+    const double error = get (ids::levelTarget) - out_.shortTerm();
+    // what the chain takes off: what went in with the gain on it, against what came out, both over 3 s. Tape, NC-17 and the limiter all flatten;
+    // past kHoldAbove, louder in is only flatter and breaks up, not louder out: it backs off a little until the chain takes no more than that
+    const double squeezed = in_.shortTerm() + get (ids::input) + levelDb_ - out_.shortTerm();
+    if (squeezed > kHoldAbove + 1 && out_.shortTermSeconds() >= 3)
+    {
+        levelDb_ = std::clamp (levelDb_ - 0.1, kLevelLow, kLevelHigh);
+        return;
+    }
+    if (std::abs (error) < kDeadBand)
+        return;
+    // while the short-term reading covers less than its 3 s, it is closer to the momentary: move quicker toward it
+    const double share = out_.shortTermSeconds() < 3 ? 0.1 : 0.04;
+    double move = std::clamp (error * share, -kDownPerBlock, kUpPerBlock);
+    if (move > 0 && (squeezed > kHoldAbove || limit_.held() > kHoldAbove))
+        move = 0;
+    levelDb_ = std::clamp (levelDb_ + move, kLevelLow, kLevelHigh);
+}
+
+void PluginProcessor::set (juce::RangedAudioParameter* meter, float value, float step)
+{
+    const float before = meter->convertFrom0to1 (meter->getValue());
+    if (std::abs (value - before) >= step) // read-only: a host shows it, records nothing
+        meter->setValueNotifyingHost (meter->convertTo0to1 (meter->getNormalisableRange().snapToLegalValue (value)));
+}
+
+void PluginProcessor::meters (int samples)
+{
+    const double seconds = samples / rate_;
+    const float lowest = limit_.takeLowest();
+    const float db = lowest < 1 ? -20 * std::log10 (std::max (lowest, 1e-6f)) : 0.0f;
+    shownReduction_ = std::max (db, shownReduction_ - float (20 * seconds)); // up at once, down 20 dB a second
+    if (shownReduction_ < 0.05f)
+        shownReduction_ = 0;
+    // the true peak is held 2 s, then falls 20 dB a second
+    const float tp = truePeakHold_ > 0 ? 20 * std::log10 (truePeakHold_) : -70.0f;
+    if (tp >= shown_[5].load())
+    {
+        shown_[5] = tp;
+        holdLeft_ = 2;
+    }
+    else if ((holdLeft_ -= seconds) <= 0)
+        shown_[5] = std::max ({ tp, shown_[5].load() - float (20 * seconds), -70.0f });
+    truePeakHold_ = 0;
+    shown_[0] = shownReduction_;
+    shown_[1] = float (levelDb_);
+    shown_[2] = float (out_.momentary());
+    shown_[3] = float (out_.shortTerm());
+    shown_[4] = float (out_.integrated());
+    for (size_t i = 0; i < meters_.size(); ++i)
+        set (meters_[i], shown_[i].load(), i == 0 ? 0.05f : 0.1f);
+}
+
+PluginProcessor::Reading PluginProcessor::reading() const
+{
+    return { shown_[0].load(), shown_[1].load(), shown_[2].load(), shown_[3].load(), shown_[4].load(), shown_[5].load() };
+}
+
+void PluginProcessor::getStateInformation (juce::MemoryBlock& dest)
+{
+    auto tree = state.copyState();
+    for (const auto* id : ids::meters) // meters, not settings
+        tree.removeChild (tree.getChildWithProperty ("id", id), nullptr);
+    if (const auto xml = tree.createXml())
+        copyXmlToBinary (*xml, dest);
+}
+
+void PluginProcessor::setStateInformation (const void* data, int size)
+{
+    if (const auto xml = getXmlFromBinary (data, size); xml != nullptr && xml->hasTagName (state.state.getType()))
+        state.replaceState (juce::ValueTree::fromXml (*xml));
+}
+
+juce::AudioProcessorEditor* PluginProcessor::createEditor() { return new PluginEditor (*this); }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PluginProcessor(); }

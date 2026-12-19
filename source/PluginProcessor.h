@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "Airwindows.h"
+#include "Eq.h"
+#include "Loudness.h"
+#include "MasterLimiter.h"
+
+#include <juce_audio_utils/juce_audio_utils.h>
+
+namespace ids
+{
+// saved in projects: never renamed, new ones at the end. A section is the id up to the first underscore, its switch <section>_on.
+inline constexpr const char *levelOn = "level_on", *levelTarget = "level_target", *input = "input",
+                            *eqOn = "eq_on", *eqLowCut = "eq_low_cut", *eqLowHz = "eq_low_hz", *eqLowDb = "eq_low_db", *eqMidHz = "eq_mid_hz",
+                            *eqMidDb = "eq_mid_db", *eqMidQ = "eq_mid_q", *eqHighHz = "eq_high_hz", *eqHighDb = "eq_high_db",
+                            *glueOn = "glue_on", *glueAmount = "glue_amount", *tapeOn = "tape_on", *tapeDrive = "tape_drive",
+                            *airOn = "air_on", *airAmount = "air_amount", *louderOn = "louder_on", *louderDb = "louder_db",
+                            *limitOn = "limit_on", *limitCeiling = "limit_ceiling";
+inline constexpr std::array all { levelOn, levelTarget, input, eqOn, eqLowCut, eqLowHz, eqLowDb, eqMidHz, eqMidDb, eqMidQ, eqHighHz, eqHighDb,
+    glueOn, glueAmount, tapeOn, tapeDrive, airOn, airAmount, louderOn, louderDb, limitOn, limitCeiling };
+/** Meters, not controls and not in `all`: the plug-in sets them as it plays, read-only for the host, never saved. After the controls. */
+inline constexpr const char *limitReduction = "limit_reduction", *levelGain = "level_gain", *meterMomentary = "meter_momentary",
+                            *meterShort = "meter_short", *meterIntegrated = "meter_integrated", *meterTruePeak = "meter_true_peak";
+inline constexpr std::array meters { limitReduction, levelGain, meterMomentary, meterShort, meterIntegrated, meterTruePeak };
+} // namespace ids
+
+class PluginProcessor final : public juce::AudioProcessor, private juce::AudioProcessorParameter::Listener
+{
+public:
+    PluginProcessor();
+    ~PluginProcessor() override;
+
+    void prepareToPlay (double rate, int block) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    /** The host's bypass: the sound goes through as it came. Every section starts empty when it ends. */
+    void processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+    using AudioProcessor::processBlockBypassed;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return "Master"; }
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    juce::AudioProcessorValueTreeState state;
+
+    /** What the meters show, for the panel: dB and LUFS. */
+    struct Reading
+    {
+        float reduction = 0, gain = 0, momentary = -70, shortTerm = -70, integrated = -70, truePeak = -70;
+    };
+    Reading reading() const;
+    /** The integrated reading starts again, as at the start of playing. From any thread. */
+    void resetIntegrated() { resetAsked_ = true; }
+
+private:
+    void parameterValueChanged (int index, float) override;
+    void parameterGestureChanged (int index, bool starting) override;
+    static constexpr int kChunk = 512; // the Airwindows effects' buffers take at most this
+    static constexpr int kSections = 5; // eq, glue, tape, air, louder
+    void apply();
+    float get (const char* id) const { return raw_[size_t (std::find (ids::all.begin(), ids::all.end(), id) - ids::all.begin())]->load(); }
+    bool on (const char* id) const { return get (id) > 0.5f; }
+    void run (int section, float* l, float* r, int n);
+    void startEmpty (int section);
+    void level (int samples); // the leveller, after each 100 ms the output's loudness moved
+    void meters (int samples);
+    void set (juce::RangedAudioParameter* meter, float value, float step);
+
+    std::array<std::atomic<float>*, ids::all.size()> raw_ {};
+    std::array<juce::RangedAudioParameter*, ids::meters.size()> meters_ {};
+    fx::Eq eq_;
+    std::unique_ptr<AudioEffect> glue_, tape_, air_, louder_;                          // in use
+    std::unique_ptr<AudioEffect> glueEmpty_, tapeEmpty_, airEmpty_, louderEmpty_;     // as made: copied over one switched on
+    master::MasterLimiter limit_;
+    master::Loudness in_, out_;                         // before the leveller (to know silence) and at the very end
+    master::TruePeak peakL_, peakR_;                    // of what comes out, for the meter
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> gain_ { 1.0f }; // input and leveller together
+    double levelDb_ = 0;                                // the leveller's own gain
+    std::array<float, kSections> fade_ {};
+    bool bypassed_ = false, wasPlaying_ = false;
+    std::atomic<bool> resetAsked_ { false };
+    std::array<float, kChunk> wetL_ {}, wetR_ {};
+    double rate_ = 48000;
+    float shownReduction_ = 0, truePeakHold_ = 0;
+    double holdLeft_ = 0;
+    std::array<std::atomic<float>, 6> shown_ {};        // the meters' values, for the panel
+    std::array<int, ids::meters.size()> meterIndex_ {};
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginProcessor)
+};

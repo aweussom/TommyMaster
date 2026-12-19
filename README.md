@@ -1,0 +1,33 @@
+# TommyMaster
+
+The master section for a whole mix, as one VST3 effect for Windows 11: it brings every song to the same loudness, gives it body and air,
+and lets nothing out above the ceiling. GPL-3.0-or-later.
+
+| | |
+|---|---|
+| Auto level | Brings the mix to a target loudness, slowly, as it plays: -9 LUFS to begin with (as loud as most records; streaming services play at -14). Holds still in pauses. Stops pushing when the chain already takes 6 dB off: past that, louder in is only flatter. |
+| Input | The level in, before everything; the auto level adds to it. |
+| Equalizer | Low cut, low shelf, a bell and a high shelf (the same as TommyFX's). Off to begin with. |
+| Glue | Airwindows ButterComp2: a gentle compressor that holds the mix together. |
+| Tape | Airwindows ToTape9: tape saturation, body and a firmer low end. |
+| Air | Airwindows Air4: brightness up top. |
+| Louder | Airwindows NC-17: louder by saturating, 3 dB to begin with. |
+| Limiter | Last: no peak above the ceiling (-1 dBTP), between the samples either (true peak, four times the rate). 3 ms look-ahead; it lets go quickly after a short peak and slowly when it has been holding a loud passage. |
+
+The panel shows the loudness (short-term, momentary, integrated since playing started), the true peak, what the auto level gives and what
+the limiter takes. A host that draws its own panel can read the same as read-only parameters: `limit_reduction`, `level_gain`,
+`meter_momentary`, `meter_short`, `meter_integrated`, `meter_true_peak` (`docs/TommyMaster-parameters.tsv`, column 8 says `meter`).
+
+The sound comes out about 3 ms late (150 samples at 48 kHz), always, and the host is told so.
+
+## Building
+
+The folder belongs in `instruments/effects/`, beside `instruments/common`. From `instruments/`:
+
+```
+pwsh -File common\build.ps1 effects\TommyMaster -Test
+```
+
+- `build\Tests.exe "[.params]"` writes the parameter table again after a change.
+- `build\Tests.exe "[.file]"` with `MASTER_IN`, `MASTER_OUT` (and `MASTER_SET="id=value ..."`, `MASTER_SETTLE=1`) puts a WAV through it.
+- `build\Tests.exe "[.snapshot]"` with `TOMMY_OUT` draws the panel; `"[.cpu]"` measures the load (about 3 % of one core, all on).
