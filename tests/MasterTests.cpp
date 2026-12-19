@@ -218,6 +218,38 @@ TEST_CASE ("The auto level holds still in a pause, and comes back to the music w
     CHECK (tail < 1e-4f); // nothing made of nothing
 }
 
+TEST_CASE ("The auto level alone does not ride the music: quiet parts stay quiet, loud stay loud")
+{
+    // the user's report (2026-12-19): everything off but the auto level, and the volume pumped. A song's own ups and downs (8 s verse and
+    // chorus 4.4 dB apart; 2 s phrases 10 dB apart) are the music: the gain should hold still through them once it has found the song
+    struct Case { const char* name; double phrase, quiet; };
+    for (const auto c : { Case { "verse and chorus", 0, 1 }, Case { "2 s phrases, 10 dB apart", 2, 0.316 } })
+    {
+        PluginProcessor p;
+        for (const auto* id : { ids::glueOn, ids::tapeOn, ids::airOn, ids::louderOn, ids::limitOn })
+            set (p, id, 0);
+        p.prepareToPlay (kRate, 256);
+        auto b = band (-14);
+        auto source = [&] (int i) {
+            auto [x, y] = b (i);
+            const double g = c.phrase > 0 && std::fmod (i / kRate, 2 * c.phrase) >= c.phrase ? c.quiet : 1.0;
+            return std::pair { float (x * g), float (y * g) };
+        };
+        int clock = 0;
+        auto timed = [&] (int) { return source (clock++); };
+        run (p, 40, timed);
+        float low = 1e9f, high = -1e9f;
+        for (int i = 0; i < 320; ++i) // 32 s, read every 100 ms
+        {
+            run (p, 0.1, timed, 160);
+            low = std::min (low, meter (p, ids::levelGain));
+            high = std::max (high, meter (p, ids::levelGain));
+        }
+        INFO (c.name << ": the gain went from " << low << " to " << high << " dB");
+        CHECK (high - low < 1.5f);
+    }
+}
+
 TEST_CASE ("The meters are read-only, never saved, and switched sections never click")
 {
     PluginProcessor p;

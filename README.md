@@ -5,7 +5,7 @@ and lets nothing out above the ceiling. GPL-3.0-or-later.
 
 | | |
 |---|---|
-| Auto level | Brings the mix to a target loudness, slowly, as it plays: -9 LUFS to begin with (as loud as most records; streaming services play at -14). Holds still in pauses. Stops pushing when the chain already takes 6 dB off: past that, louder in is only flatter. |
+| Auto level | Brings the mix to a target loudness, from the input's loudness over the last 30 s (so verses and choruses keep their difference): -9 LUFS to begin with (as loud as most records; streaming services play at -14). Holds still in pauses. Stops pushing when the chain already takes 6 dB off: past that, louder in is only flatter. |
 | Input | The level in, before everything; the auto level adds to it. |
 | Equalizer | Low cut, low shelf, a bell and a high shelf (the same as TommyFX's). Off to begin with. |
 | Glue | Airwindows ButterComp2: a gentle compressor that holds the mix together. |

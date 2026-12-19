@@ -8,8 +8,10 @@ namespace
 constexpr double kFadeSeconds = 0.02;     // a section switched on or off fades in or out, so it never clicks
 constexpr double kQuiet = -50;            // LUFS in: under it the leveller holds still (a pause, the end of a song)
 constexpr double kLevelLow = -12, kLevelHigh = 24; // dB: how far the leveller goes
-constexpr double kDeadBand = 0.5;         // LU: closer to the target than this, it leaves the level alone
-constexpr double kUpPerBlock = 0.2, kDownPerBlock = 0.4; // dB per 100 ms at most: up 2 dB a second, down 4
+constexpr double kDeadBand = 0.25;        // dB: closer than this to the gain it wants, it leaves the level alone
+constexpr double kUpPerBlock = 0.1, kDownPerBlock = 0.2; // dB per 100 ms at most once it knows the song: up 1 dB a second, down 2
+constexpr double kStartPerBlock = 0.6;    // dB per 100 ms in the first 3 s of sound: it finds the level quickly, then holds it
+constexpr double kChainSeconds = 10;      // what the chain takes, averaged this long
 constexpr double kHoldAbove = 6;          // dB the chain takes off the level it was given (saturation and limiting): more, and it raises no further
 
 juce::AudioProcessorValueTreeState::ParameterLayout layout()
@@ -134,6 +136,8 @@ void PluginProcessor::prepareToPlay (double rate, int)
     apply();
     fade_ = { on (ids::eqOn) ? 1.0f : 0.0f, on (ids::glueOn) ? 1.0f : 0.0f, on (ids::tapeOn) ? 1.0f : 0.0f, on (ids::airOn) ? 1.0f : 0.0f,
               on (ids::louderOn) ? 1.0f : 0.0f };
+    historyAt_ = historyCount_ = 0;
+    chainDb_ = 0;
     gain_.reset (rate, 0.1);
     gain_.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (float (get (ids::input) + levelDb_)));
     setLatencySamples (limit_.latency());
@@ -267,31 +271,45 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
 void PluginProcessor::level (int)
 {
-    // every 100 ms: the gain before everything moves a little toward what makes the output's short-term loudness the target
+    // every 100 ms. Feed-forward: the gain is the target less the INPUT's loudness over the last 30 s (gated as R128's integrated, so quiet
+    // passages weigh little), less what the chain itself does to the level. Verses, choruses and phrases do not move it; a quieter song does
     if (!on (ids::levelOn))
     {
         levelDb_ += std::clamp (-levelDb_, -kDownPerBlock, kDownPerBlock); // back to as it came
         return;
     }
-    if (in_.momentary() < kQuiet) // a pause or the end: hold, so the next sound does not come in too loud
+    const double inNow = in_.momentary();
+    if (inNow < kQuiet) // a pause or the end: hold, so the next sound does not come in too loud
         return;
-    const double error = get (ids::levelTarget) - out_.shortTerm();
-    // what the chain takes off: what went in with the gain on it, against what came out, both over 3 s. Tape, NC-17 and the limiter all flatten;
-    // past kHoldAbove, louder in is only flatter and breaks up, not louder out: it backs off a little until the chain takes no more than that
-    const double squeezed = in_.shortTerm() + get (ids::input) + levelDb_ - out_.shortTerm();
-    if (squeezed > kHoldAbove + 1 && out_.shortTermSeconds() >= 3)
-    {
-        levelDb_ = std::clamp (levelDb_ - 0.1, kLevelLow, kLevelHigh);
+    history_[size_t (historyAt_)] = std::pow (10.0, (inNow + 0.691) / 10);
+    historyAt_ = (historyAt_ + 1) % kHistory;
+    historyCount_ = std::min (historyCount_ + 1, kHistory);
+    double all = 0;
+    for (int i = 0; i < historyCount_; ++i)
+        all += history_[size_t (i)];
+    const double gate = all / historyCount_ * 0.1; // -10 LU under the plain mean, as R128's relative gate
+    double kept = 0;
+    int count = 0;
+    for (int i = 0; i < historyCount_; ++i)
+        if (history_[size_t (i)] >= gate)
+            kept += history_[size_t (i)], ++count;
+    const double inLong = -0.691 + 10 * std::log10 (kept / std::max (count, 1));
+
+    // what the chain does: out against in plus the gain, both over 400 ms, slowly averaged (0 with every section off)
+    const double chainNow = out_.momentary() - (inNow + get (ids::input) + levelDb_);
+    if (out_.momentary() > kQuiet)
+        chainDb_ += (chainNow - chainDb_) * std::min (1.0, 0.1 / kChainSeconds * (historyCount_ < 30 ? 5 : 1));
+
+    double want = std::clamp (get (ids::levelTarget) - inLong - get (ids::input) - chainDb_, kLevelLow, kLevelHigh);
+    // past kHoldAbove, louder in is only flatter and breaks up, not louder out: no higher, and back off a little when it is well past
+    const double squeezed = -chainDb_;
+    if (squeezed > kHoldAbove || limit_.held() > kHoldAbove)
+        want = std::min (want, squeezed > kHoldAbove + 1 ? levelDb_ - 0.1 : levelDb_);
+    if (std::abs (want - levelDb_) < kDeadBand)
         return;
-    }
-    if (std::abs (error) < kDeadBand)
-        return;
-    // while the short-term reading covers less than its 3 s, it is closer to the momentary: move quicker toward it
-    const double share = out_.shortTermSeconds() < 3 ? 0.1 : 0.04;
-    double move = std::clamp (error * share, -kDownPerBlock, kUpPerBlock);
-    if (move > 0 && (squeezed > kHoldAbove || limit_.held() > kHoldAbove))
-        move = 0;
-    levelDb_ = std::clamp (levelDb_ + move, kLevelLow, kLevelHigh);
+    const bool start = historyCount_ < 30;
+    levelDb_ = std::clamp (levelDb_ + std::clamp (want - levelDb_, -(start ? kStartPerBlock : kDownPerBlock), start ? kStartPerBlock : kUpPerBlock),
+                           kLevelLow, kLevelHigh);
 }
 
 void PluginProcessor::set (juce::RangedAudioParameter* meter, float value, float step)

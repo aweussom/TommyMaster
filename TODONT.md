@@ -11,3 +11,11 @@ more than 6 dB taken off, it stops raising and backs off. Then the acoustic song
 
 The click test restarted its sine at phase 0 each time the harness ran a stretch; every section seemed to click at the 150th sample (the
 latency). **Verdict:** the harness, not the plug-in: one tone across the calls.
+
+## Auto level as a loop on the output's 3 s loudness (2026-12-19)
+
+The first auto level moved the gain toward the target from the OUTPUT's short-term loudness (3 s), 4 % of the error per 100 ms. The user
+switched everything off but the auto level and heard the volume pump. Measured on a band at -14 dB: the gain swung 5.6 dB between 8 s verse
+and chorus, 6.3 dB with 2 s phrases 10 dB apart: it rode the song's own dynamics, as a hand on the fader would. The limiter and saturation
+had hidden it. **Verdict:** feed-forward from the INPUT's loudness over 30 s, gated as R128's integrated, minus what the chain does (averaged
+over 10 s); 1 dB/s up, 2 down, faster only in the first 3 s. The same cases: 0.0 and 0.4 dB. A test holds it under 1.5 dB.
