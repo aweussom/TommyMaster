@@ -1,6 +1,6 @@
 id	name	min	max	default	unit or values	longest tail s	read-only
 level_on	Auto Level	0	1	1	off | on		
-level_target	Auto Level Target	-16	-6	-9	LUFS		
+level_target	Auto Level Target	-16	-6	-11	LUFS		
 input	Input	-24	24	0	dB		
 eq_on	EQ	0	1	0	off | on		
 eq_low_cut	EQ Low Cut	20	500	20	Hz		

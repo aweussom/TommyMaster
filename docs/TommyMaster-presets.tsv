@@ -1,6 +1,6 @@
 program	name	values (id=value; every other control at its default)
-0	Loud (-9)	
-1	Moderate (-11)	level_target=-11; louder_db=2
+0	Loud (-9)	level_target=-9
+1	Moderate (-11)	
 2	Streaming (-14)	level_target=-14; louder_on=0
 3	Limiter Only	glue_on=0; tape_on=0; air_on=0; louder_on=0
 4	Gentle	level_target=-12; glue_amount=25; tape_drive=30; air_amount=50; louder_on=0

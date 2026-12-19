@@ -164,7 +164,7 @@ TEST_CASE ("The master: as loud as the target, never above the ceiling, whatever
         const double out = lufs (o, 40), tp = truePeakDb (o, size_t (40 * kRate));
         INFO ("in " << in << " dB: out " << out << " LUFS, true peak " << tp << " dBTP, auto level " << meter (p, ids::levelGain) << " dB, limiter "
                     << meter (p, ids::limitReduction) << " dB");
-        CHECK (std::abs (out - -9.0) < 1.0);
+        CHECK (std::abs (out - -11.0) < 1.0);
         CHECK (tp <= -1.0 + 0.1);
         CHECK (meter (p, ids::meterShort) == Approx (out).margin (1.5));
     }
@@ -358,12 +358,15 @@ TEST_CASE ("The preset table shipped in the bundle is the plug-in's own", "[para
     CHECK (docsPresets().loadFileAsString().replace ("\r\n", "\n") == presetTable());
 }
 
-TEST_CASE ("Every factory preset names real controls, in range, and sets every control; number 0 is a new copy; the program is saved")
+TEST_CASE ("Every factory preset names real controls, in range, and sets every control; number 1 is a new copy; the program is saved")
 {
     PluginProcessor p;
     p.prepareToPlay (kRate, 256);
+    CHECK (p.getCurrentProgram() == 1);
+    CHECK (presets::factory()[1].values.empty());
+    CHECK (meter (p, ids::levelTarget) == Approx (-11));
     std::set<juce::String> names;
-    for (int i = p.getNumPrograms() - 1; i >= 0; --i) // backwards: 0 comes last, after the others changed things
+    for (int i = p.getNumPrograms() - 1; i >= 0; --i) // backwards, every one after others changed things
     {
         const auto& f = presets::factory()[size_t (i)];
         INFO (f.name);

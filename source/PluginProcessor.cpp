@@ -36,7 +36,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout layout()
                 .withStringFromValueFunction ([unit = String (unit)] (float v, int) { return String (v, 1) + " " + unit; })));
     };
     toggle (ids::levelOn, "Auto Level", true);
-    number (ids::levelTarget, "Auto Level Target", -16, -6, -9, "LUFS", 1);
+    number (ids::levelTarget, "Auto Level Target", -16, -6, -11, "LUFS", 1); // -11: the user by ear, 2026-12-19
     number (ids::input, "Input", -24, 24, 0, "dB", 1);
     toggle (ids::eqOn, "EQ", false);
     number (ids::eqLowCut, "EQ Low Cut", 20, 500, 20, "Hz", 0, 80);
@@ -367,7 +367,7 @@ void PluginProcessor::setStateInformation (const void* data, int size)
     {
         const auto tree = juce::ValueTree::fromXml (*xml);
         // the program first: a host that then sets its program to the same number changes nothing
-        program_ = juce::jlimit (0, getNumPrograms() - 1, int (tree.getProperty ("program", 0)));
+        program_ = juce::jlimit (0, getNumPrograms() - 1, int (tree.getProperty ("program", 1)));
         state.replaceState (tree);
     }
 }

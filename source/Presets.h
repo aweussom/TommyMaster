@@ -18,8 +18,8 @@ struct Factory
 inline const std::vector<Factory>& factory()
 {
     static const std::vector<Factory> list {
-        { "Loud (-9)", {} }, // 0: as a new copy: as loud as most records
-        { "Moderate (-11)", { { "level_target", -11 }, { "louder_db", 2 } } },
+        { "Loud (-9)", { { "level_target", -9 } } }, // as loud as most records
+        { "Moderate (-11)", {} }, // 1: as a new copy (the user, 2026-12-19: -11 sounds right; until then a new copy was Loud)
         { "Streaming (-14)", { { "level_target", -14 }, { "louder_on", 0 } } }, // where Spotify and YouTube play anyway: nothing pressed for nothing
         { "Limiter Only", { { "glue_on", 0 }, { "tape_on", 0 }, { "air_on", 0 }, { "louder_on", 0 } } }, // auto level and limiter, the sound untouched
         { "Gentle", { { "level_target", -12 }, { "glue_amount", 25 }, { "tape_drive", 30 }, { "air_amount", 50 }, { "louder_on", 0 } } },

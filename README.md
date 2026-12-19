@@ -10,7 +10,7 @@ and lets nothing out above the ceiling. GPL-3.0-or-later.
 
 | | |
 |---|---|
-| Auto level | Brings the mix to a target loudness, from the input's loudness over the last 30 s (so verses and choruses keep their difference): -9 LUFS to begin with (as loud as most records; streaming services play at -14). Holds still in pauses. Stops pushing when the chain already takes 6 dB off: past that, louder in is only flatter. |
+| Auto level | Brings the mix to a target loudness, from the input's loudness over the last 30 s (so verses and choruses keep their difference): -11 LUFS to begin with (-9 is as loud as most records; streaming services play at -14). Holds still in pauses. Stops pushing when the chain already takes 6 dB off: past that, louder in is only flatter. |
 | Input | The level in, before everything; the auto level adds to it. |
 | Equalizer | Low cut, low shelf, a bell and a high shelf (the same as TommyFX's). Off to begin with. |
 | Glue | Airwindows ButterComp2: a gentle compressor that holds the mix together. |
@@ -19,7 +19,7 @@ and lets nothing out above the ceiling. GPL-3.0-or-later.
 | Louder | Airwindows NC-17: louder by saturating, 3 dB to begin with. |
 | Limiter | Last: no peak above the ceiling (-1 dBTP), between the samples either (true peak, four times the rate). 3 ms look-ahead; it lets go quickly after a short peak and slowly when it has been holding a loud passage. |
 
-Presets (the menu top right, and the host's programs; `docs/TommyMaster-presets.tsv`): **Loud (-9)** as it starts, **Moderate (-11)**,
+Presets (the menu top right, and the host's programs; `docs/TommyMaster-presets.tsv`): **Loud (-9)**, **Moderate (-11)** as it starts,
 **Streaming (-14)** (no NC-17: services turn it down to -14 anyway), **Limiter Only** (auto level and limiter, the sound untouched) and
 **Gentle** (-12, less glue and tape, no NC-17). A preset sets every control.
 

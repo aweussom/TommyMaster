@@ -93,7 +93,7 @@ private:
     master::TruePeak peakL_, peakR_;                    // of what comes out, for the meter
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> gain_ { 1.0f }; // input and leveller together
     double levelDb_ = 0;                                // the leveller's own gain
-    int program_ = 0;
+    int program_ = 1; // a new copy is Moderate (-11)
     // the leveller looks at what comes IN, over the last kHistory blocks of 100 ms (gated as R128's integrated), and at what the chain does
     // to the level on average: no loop around a 3 s output reading, which rode the song's own verses and phrases (TODONT.md)
     static constexpr int kHistory = 300;
