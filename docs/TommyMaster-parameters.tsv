@@ -2,26 +2,8 @@ id	name	min	max	default	unit or values	longest tail s	read-only
 level_on	Auto Level	0	1	1	off | on		
 level_target	Auto Level Target	-16	-6	-11	LUFS		
 input	Input	-24	24	0	dB		
-eq_on	EQ	0	1	0	off | on		
-eq_low_cut	EQ Low Cut	20	500	20	Hz		
-eq_low_hz	EQ Low Frequency	40	400	100	Hz		
-eq_low_db	EQ Low Gain	-15	15	0	dB		
-eq_mid_hz	EQ Mid Frequency	200	8000	1000	Hz		
-eq_mid_db	EQ Mid Gain	-15	15	0	dB		
-eq_mid_q	EQ Mid Width	0.3	4	0.7	Q		
-eq_high_hz	EQ High Frequency	2000	16000	8000	Hz		
-eq_high_db	EQ High Gain	-15	15	0	dB		
-glue_on	Glue	0	1	1	off | on		
-glue_amount	Glue Amount	0	100	40	%		
-tape_on	Tape	0	1	1	off | on		
-tape_drive	Tape Drive	0	100	50	%		
-air_on	Air	0	1	1	off | on		
-air_amount	Air Amount	0	100	55	%		
-louder_on	Louder	0	1	1	off | on		
-louder_db	Louder Amount	0	12	3	dB		
-limit_on	Limiter	0	1	1	off | on		
-limit_ceiling	Limiter Ceiling	-3	0	-1	dBTP		
 peq_on	PEQ	0	1	0	off | on		
+peq_low_cut	PEQ Low Cut	20	500	20	Hz		
 peq_1_type	PEQ 1 Type	0	1	0	Shelf | Bell		
 peq_1_hz	PEQ 1 Frequency	20	20000	100	Hz		
 peq_1_db	PEQ 1 Gain	-18	18	0	dB		
@@ -36,6 +18,16 @@ peq_4_type	PEQ 4 Type	0	1	0	Shelf | Bell
 peq_4_hz	PEQ 4 Frequency	20	20000	8000	Hz		
 peq_4_db	PEQ 4 Gain	-18	18	0	dB		
 peq_4_q	PEQ 4 Q	0.1	10	0.71			
+glue_on	Glue	0	1	1	off | on		
+glue_amount	Glue Amount	0	100	40	%		
+tape_on	Tape	0	1	1	off | on		
+tape_drive	Tape Drive	0	100	50	%		
+air_on	Air	0	1	1	off | on		
+air_amount	Air Amount	0	100	55	%		
+louder_on	Louder	0	1	1	off | on		
+louder_db	Louder Amount	0	12	3	dB		
+limit_on	Limiter	0	1	1	off | on		
+limit_ceiling	Limiter Ceiling	-3	0	-1	dBTP		
 limit_reduction	Limiter Reduction	0	24	0	dB		meter
 level_gain	Auto Level Gain	-12	24	0	dB		meter
 meter_momentary	Loudness Momentary	-70	0	-70	LUFS		meter

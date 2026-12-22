@@ -28,6 +28,7 @@ private:
         std::unique_ptr<juce::Slider> slider;
         std::unique_ptr<State::SliderAttachment> attachment;
         const char* name;
+        bool named = true; // its name drawn under it (not the small Q bars)
     };
     void timerCallback() override;
     juce::Rectangle<int> meterArea() const;
@@ -40,8 +41,9 @@ private:
     PluginProcessor::Reading shown_;
     juce::ComboBox presets_; // the factory presets, top right
     juce::TooltipWindow tips_ { this };
-    std::array<juce::ComboBox, 2> peqTypes_; // bands 1 and 4: shelf or bell
-    std::array<std::unique_ptr<State::ComboBoxAttachment>, 2> peqTypeAttachments_;
+    std::array<juce::TextButton, 2> peqTypes_;            // bands 1 and 4: shelf or bell
+    std::array<std::unique_ptr<State::ButtonAttachment>, 2> peqTypeAttachments_;
     fx::ParamEq::Settings shownPeq_ {};
-    bool shownPeqOn_ = false;
+    float shownLowCut_ = 20;
+    bool shownOn_ = false;
 };

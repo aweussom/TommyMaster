@@ -38,30 +38,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout layout()
     toggle (ids::levelOn, "Auto Level", true);
     number (ids::levelTarget, "Auto Level Target", -16, -6, -11, "LUFS", 1); // -11: the user by ear, 2026-12-19
     number (ids::input, "Input", -24, 24, 0, "dB", 1);
-    toggle (ids::eqOn, "EQ", false);
-    number (ids::eqLowCut, "EQ Low Cut", 20, 500, 20, "Hz", 0, 80);
-    number (ids::eqLowHz, "EQ Low Frequency", 40, 400, 100, "Hz", 0, 120);
-    number (ids::eqLowDb, "EQ Low Gain", -15, 15, 0, "dB", 1);
-    number (ids::eqMidHz, "EQ Mid Frequency", 200, 8000, 1000, "Hz", 0, 1200);
-    number (ids::eqMidDb, "EQ Mid Gain", -15, 15, 0, "dB", 1);
-    number (ids::eqMidQ, "EQ Mid Width", 0.3f, 4, 0.7f, "Q", 2, 1);
-    number (ids::eqHighHz, "EQ High Frequency", 2000, 16000, 8000, "Hz", 0, 6000);
-    number (ids::eqHighDb, "EQ High Gain", -15, 15, 0, "dB", 1);
-    toggle (ids::glueOn, "Glue", true);
-    number (ids::glueAmount, "Glue Amount", 0, 100, 40, "%", 0);
-    toggle (ids::tapeOn, "Tape", true);
-    number (ids::tapeDrive, "Tape Drive", 0, 100, 50, "%", 0);
-    toggle (ids::airOn, "Air", true);
-    number (ids::airAmount, "Air Amount", 0, 100, 55, "%", 0);
-    toggle (ids::louderOn, "Louder", true);
-    number (ids::louderDb, "Louder Amount", 0, 12, 3, "dB", 1);
-    toggle (ids::limitOn, "Limiter", true);
-    number (ids::limitCeiling, "Limiter Ceiling", -3, 0, -1, "dBTP", 1);
-    // the parametric EQ: TommyFX's, the same ids, names and ranges. Off, as every preset leaves it
+    // the parametric EQ: TommyFX's, the same ids, names and ranges, and a low cut. Off, as every preset leaves it
     auto choice = [&] (const char* id, const char* name, StringArray values, int value) {
         l.add (std::make_unique<AudioParameterChoice> (ParameterID { id, 1 }, name, values, value));
     };
     toggle (ids::peqOn, "PEQ", false);
+    number (ids::peqLowCut, "PEQ Low Cut", 20, 500, 20, "Hz", 0, 80);
     choice (ids::peq1Type, "PEQ 1 Type", { "Shelf", "Bell" }, 0);
     number (ids::peq1Hz, "PEQ 1 Frequency", 20, 20000, 100, "Hz", 0, 1000);
     number (ids::peq1Db, "PEQ 1 Gain", -18, 18, 0, "dB", 1);
@@ -76,6 +58,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout layout()
     number (ids::peq4Hz, "PEQ 4 Frequency", 20, 20000, 8000, "Hz", 0, 1000);
     number (ids::peq4Db, "PEQ 4 Gain", -18, 18, 0, "dB", 1);
     number (ids::peq4Q, "PEQ 4 Q", 0.1f, 10, 0.71f, "", 2, 1);
+    toggle (ids::glueOn, "Glue", true);
+    number (ids::glueAmount, "Glue Amount", 0, 100, 40, "%", 0);
+    toggle (ids::tapeOn, "Tape", true);
+    number (ids::tapeDrive, "Tape Drive", 0, 100, 50, "%", 0);
+    toggle (ids::airOn, "Air", true);
+    number (ids::airAmount, "Air Amount", 0, 100, 55, "%", 0);
+    toggle (ids::louderOn, "Louder", true);
+    number (ids::louderDb, "Louder Amount", 0, 12, 3, "dB", 1);
+    toggle (ids::limitOn, "Limiter", true);
+    number (ids::limitCeiling, "Limiter Ceiling", -3, 0, -1, "dBTP", 1);
     using C = AudioProcessorParameter;
     meter (ids::limitReduction, "Limiter Reduction", 0, 24, 0, "dB", C::compressorLimiterGainReductionMeter);
     meter (ids::levelGain, "Auto Level Gain", -12, 24, 0, "dB", C::otherMeter);
@@ -144,8 +136,9 @@ void PluginProcessor::prepareToPlay (double rate, int)
     rate_ = rate;
     for (auto* e : { glue_.get(), glueEmpty_.get(), tape_.get(), tapeEmpty_.get(), air_.get(), airEmpty_.get(), louder_.get(), louderEmpty_.get() })
         e->setSampleRate (float (rate));
-    eq_.prepare (rate);
     peq_.prepare (rate);
+    lowCut_.clear();
+    lowCutHz_ = 0;
     limit_.prepare (rate);
     in_.prepare (rate);
     out_.prepare (rate);
@@ -154,8 +147,8 @@ void PluginProcessor::prepareToPlay (double rate, int)
     for (int s = 0; s < kSections; ++s)
         startEmpty (s);
     apply();
-    fade_ = { on (ids::eqOn) ? 1.0f : 0.0f, on (ids::glueOn) ? 1.0f : 0.0f, on (ids::tapeOn) ? 1.0f : 0.0f, on (ids::airOn) ? 1.0f : 0.0f,
-              on (ids::louderOn) ? 1.0f : 0.0f, on (ids::peqOn) ? 1.0f : 0.0f };
+    fade_ = { on (ids::peqOn) ? 1.0f : 0.0f, on (ids::glueOn) ? 1.0f : 0.0f, on (ids::tapeOn) ? 1.0f : 0.0f, on (ids::airOn) ? 1.0f : 0.0f,
+              on (ids::louderOn) ? 1.0f : 0.0f };
     historyAt_ = historyCount_ = 0;
     chainDb_ = 0;
     gain_.reset (rate, 0.1);
@@ -167,12 +160,11 @@ void PluginProcessor::startEmpty (int section)
 {
     switch (section)
     {
-        case 0: eq_.clear(); break;
+        case 0: peq_.clear(), lowCut_.clear(); break;
         case 1: aw::copy_ButterComp2 (*glue_, *glueEmpty_); break;
         case 2: aw::copy_ToTape9 (*tape_, *tapeEmpty_); break;
         case 3: aw::copy_Air4 (*air_, *airEmpty_); break;
-        case 4: aw::copy_NCSeventeen (*louder_, *louderEmpty_); break;
-        default: peq_.clear(); break;
+        default: aw::copy_NCSeventeen (*louder_, *louderEmpty_); break;
     }
 }
 
@@ -186,9 +178,12 @@ fx::ParamEq::Settings PluginProcessor::peqSettings() const
 
 void PluginProcessor::apply()
 {
-    eq_.set ({ get (ids::eqLowCut), get (ids::eqLowHz), get (ids::eqLowDb), get (ids::eqMidHz), get (ids::eqMidDb), get (ids::eqMidQ), get (ids::eqHighHz),
-               get (ids::eqHighDb) });
     peq_.set (peqSettings());
+    if (const float hz = get (ids::peqLowCut); hz != lowCutHz_)
+    {
+        lowCutHz_ = hz;
+        lowCut_.lowCut (rate_, std::min (double (hz), 0.45 * rate_));
+    }
     // the Airwindows effects' own controls, 0 to 1; what is not ours to turn stays where the listening page had it (common/TODO.md)
     glue_->setParameter (0, 0.01f * get (ids::glueAmount));
     glue_->setParameter (1, 0.5f); // its output: as it is
@@ -209,12 +204,19 @@ void PluginProcessor::run (int section, float* l, float* r, int n)
     float* io[] { l, r };
     switch (section)
     {
-        case 0: eq_.process (l, r, n); break;
+        case 0:
+            if (lowCutHz_ > 20.5f)
+                for (int i = 0; i < n; ++i)
+                {
+                    l[i] = float (lowCut_.run (0, l[i]));
+                    r[i] = float (lowCut_.run (1, r[i]));
+                }
+            peq_.process (l, r, n);
+            break;
         case 1: glue_->processReplacing (io, io, n); break;
         case 2: tape_->processReplacing (io, io, n); break;
         case 3: air_->processReplacing (io, io, n); break;
-        case 4: louder_->processReplacing (io, io, n); break;
-        default: peq_.process (l, r, n); break;
+        default: louder_->processReplacing (io, io, n); break;
     }
 }
 
@@ -248,7 +250,7 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         fade_.fill (0);
         limit_.clear();
     }
-    const std::array<bool, kSections> now { on (ids::eqOn), on (ids::glueOn), on (ids::tapeOn), on (ids::airOn), on (ids::louderOn), on (ids::peqOn) };
+    const std::array<bool, kSections> now { on (ids::peqOn), on (ids::glueOn), on (ids::tapeOn), on (ids::airOn), on (ids::louderOn) };
     const float step = float (1 / (kFadeSeconds * rate_));
     for (int at = 0; at < n; at += kChunk)
     {
@@ -263,7 +265,7 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
             l[i] *= g;
             r[i] *= g;
         }
-        for (const int s : kOrder)
+        for (int s = 0; s < kSections; ++s)
         {
             float& f = fade_[size_t (s)];
             if (f == 0 && !now[size_t (s)])

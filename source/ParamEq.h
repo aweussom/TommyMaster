@@ -7,7 +7,6 @@
 #include "Eq.h"
 
 #include <algorithm>
-#include <complex>
 
 namespace fx
 {
@@ -65,15 +64,10 @@ public:
     /** What the four bands do together at hz, in dB: for drawing. Read it from a copy, not from the one the audio thread runs. */
     double responseDb (double hz) const
     {
-        const double w = 2 * M_PI * std::min (hz, 0.49 * rate_) / rate_;
-        const std::complex<double> z1 = std::polar (1.0, -w), z2 = z1 * z1;
         double db = 0;
         for (size_t b = 0; b < 4; ++b)
             if (on_[b])
-            {
-                const auto& f = filters_[b];
-                db += 20 * std::log10 (std::abs ((f.b0 + f.b1 * z1 + f.b2 * z2) / (1.0 + f.a1 * z1 + f.a2 * z2)));
-            }
+                db += filters_[b].gainDb (rate_, hz);
         return db;
     }
 

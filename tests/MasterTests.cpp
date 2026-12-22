@@ -280,7 +280,7 @@ TEST_CASE ("The meters are read-only, never saved, and switched sections never c
     auto tone = [clock] (int) { const float x = 0.1f * float (std::sin (2 * kPi * 220 * (*clock)++ / kRate)); return std::pair { x, x }; };
     run (q, 2, tone);
     float jump = 0;
-    for (const auto* id : { ids::eqOn, ids::glueOn, ids::tapeOn, ids::airOn, ids::louderOn, ids::limitOn, ids::peqOn })
+    for (const auto* id : { ids::peqOn, ids::glueOn, ids::tapeOn, ids::airOn, ids::louderOn, ids::limitOn })
         for (const float v : { 0.0f, 1.0f, 0.0f, 1.0f })
         {
             set (q, id, v);
@@ -291,7 +291,7 @@ TEST_CASE ("The meters are read-only, never saved, and switched sections never c
     CHECK (jump < 0.1f); // the tone moves at most 0.1 * 2 pi * 220 / 48000 = 0.003 a sample; saturation adds some, a click far more
 }
 
-TEST_CASE ("The parametric EQ: off in every preset; on, a bell raises its own frequency and leaves the rest")
+TEST_CASE ("The parametric EQ: off in every preset; on, a bell raises its own frequency and leaves the rest; the low cut takes the low end")
 {
     PluginProcessor p;
     for (int i = 0; i < p.getNumPrograms(); ++i)
@@ -299,7 +299,7 @@ TEST_CASE ("The parametric EQ: off in every preset; on, a bell raises its own fr
         p.chooseFactory (i);
         CHECK (meter (p, ids::peqOn) == 0);
     }
-    auto level = [] (double hz, bool peq) {
+    auto level = [] (double hz, bool peq, float lowCut = 20) {
         PluginProcessor q;
         for (const auto* id : { ids::levelOn, ids::glueOn, ids::tapeOn, ids::airOn, ids::louderOn, ids::limitOn })
             set (q, id, 0);
@@ -307,6 +307,7 @@ TEST_CASE ("The parametric EQ: off in every preset; on, a bell raises its own fr
         set (q, ids::peq2Hz, 1000);
         set (q, ids::peq2Db, 6);
         set (q, ids::peq2Q, 1);
+        set (q, ids::peqLowCut, lowCut);
         q.prepareToPlay (kRate, 256);
         const auto o = run (q, 1, [hz] (int i) { const float x = 0.1f * float (std::sin (2 * kPi * hz * i / kRate)); return std::pair { x, x }; });
         double sum = 0;
@@ -317,6 +318,8 @@ TEST_CASE ("The parametric EQ: off in every preset; on, a bell raises its own fr
     CHECK (level (1000, true) - level (1000, false) == Approx (6).margin (0.1));
     CHECK (level (100, true) - level (100, false) == Approx (0).margin (0.2));
     CHECK (level (10000, true) - level (10000, false) == Approx (0).margin (0.2));
+    CHECK (level (50, true, 200) - level (50, true) < -20);                         // two octaves under, 12 dB an octave
+    CHECK (level (2000, true, 200) - level (2000, true) == Approx (0).margin (0.1)); // far above: untouched
 }
 
 TEST_CASE ("Load", "[.cpu]")
@@ -443,6 +446,21 @@ TEST_CASE ("A picture of the panel", "[.snapshot]")
     f.setPosition (0);
     f.truncate();
     CHECK (juce::PNGImageFormat().writeImageToStream (image, f));
+    // and with the parametric EQ on: its view, its curve
+    e.reset();
+    set (p, ids::peqOn, 1);
+    set (p, ids::peqLowCut, 40);
+    set (p, ids::peq1Db, 3);
+    set (p, ids::peq2Hz, 250);
+    set (p, ids::peq2Db, -4);
+    set (p, ids::peq3Db, 2);
+    set (p, ids::peq4Type, 1);
+    set (p, ids::peq4Db, -3);
+    std::unique_ptr<juce::AudioProcessorEditor> peq (p.createEditor());
+    juce::FileOutputStream f2 (juce::File (juce::SystemStats::getEnvironmentVariable ("TOMMY_OUT", ".")).getChildFile ("TommyMaster-peq.png"));
+    f2.setPosition (0);
+    f2.truncate();
+    CHECK (juce::PNGImageFormat().writeImageToStream (peq->createComponentSnapshot (peq->getLocalBounds(), true, 1.5f), f2));
 }
 
 // a WAV through the plug-in, for listening: MASTER_IN, MASTER_OUT (24-bit WAV), MASTER_SET "id=value id=value" in the parameters' own

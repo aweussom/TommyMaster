@@ -19,3 +19,10 @@ switched everything off but the auto level and heard the volume pump. Measured o
 and chorus, 6.3 dB with 2 s phrases 10 dB apart: it rode the song's own dynamics, as a hand on the fader would. The limiter and saturation
 had hidden it. **Verdict:** feed-forward from the INPUT's loudness over 30 s, gated as R128's integrated, minus what the chain does (averaged
 over 10 s); 1 dB/s up, 2 down, faster only in the first 3 s. The same cases: 0.0 and 0.4 dB. A test holds it under 1.5 dB.
+
+## The parametric EQ beside the meters, or beside the old EQ (2026-12-22)
+**Verdict: no; the PEQ replaced the three-band EQ.** **Why not:** beside the meters the window was 938 px wide; KompEaze shows it in a
+panel next to 8-10 channel strips that need over 700 px, and even 614 is tight. Tabs ("EQ | PEQ") in the old EQ's box fit (614 x 640)
+but kept two EQs that do the same; the user: the old one is not needed, and old songs' settings do not matter ("Spike" mode). The PEQ
+got the old EQ's one extra, the low cut.
+

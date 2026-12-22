@@ -12,8 +12,7 @@ and lets nothing out above the ceiling. GPL-3.0-or-later.
 |---|---|
 | Auto level | Brings the mix to a target loudness, from the input's loudness over the last 30 s (so verses and choruses keep their difference): -11 LUFS to begin with (-9 is as loud as most records; streaming services play at -14). Holds still in pauses. Stops pushing when the chain already takes 6 dB off: past that, louder in is only flatter. |
 | Input | The level in, before everything; the auto level adds to it. |
-| Equalizer | Low cut, low shelf, a bell and a high shelf (the same as TommyFX's). Off to begin with. |
-| Parametric EQ | Four bands over 20 Hz to 20 kHz, after the equalizer: bands 1 and 4 a shelf or a bell, 2 and 3 bells, each with frequency, gain and Q; a curve shows what they do together. The same as TommyFX's PEQ, with the same control names. Off to begin with. |
+| Parametric EQ | A low cut and four bands over 20 Hz to 20 kHz: bands 1 and 4 a shelf or a bell, 2 and 3 bells, each with frequency, gain and Q; a curve shows what they do together. TommyFX's PEQ, with the same control names, plus the low cut. Off to begin with. |
 | Glue | Airwindows ButterComp2: a gentle compressor that holds the mix together. |
 | Tape | Airwindows ToTape9: tape saturation, body and a firmer low end. |
 | Air | Airwindows Air4: brightness up top. |
