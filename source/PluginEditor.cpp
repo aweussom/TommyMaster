@@ -217,7 +217,7 @@ void PluginEditor::resized()
 {
     presets_.setBounds (getWidth() - kMargin - 200, 10, 200, 26);
     for (auto& b : boxes_)
-        b.on->setBounds (b.area.getRight() - 38, b.area.getY() + 3, 34, 20); // narrow: LOUDER's title must fit beside it in one cell
+        b.on->setBounds (b.area.getRight() - 35, b.area.getY() + 3, 32, 20); // narrow: LOUDER's title must fit beside it in one cell
 }
 
 void PluginEditor::paint (juce::Graphics& g)
@@ -233,8 +233,9 @@ void PluginEditor::paint (juce::Graphics& g)
         g.setColour (panelEdge);
         g.drawRoundedRectangle (b.toFloat(), 6.0f, 1.0f);
         g.setColour (dim);
-        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-        g.drawText (title, b.withHeight (kTitle).withTrimmedLeft (10), juce::Justification::centredLeft);
+        const bool narrow = b.getWidth() <= kCell; // one cell: the title and the switch share 92 px
+        g.setFont (juce::FontOptions (narrow ? 11.0f : 12.0f, juce::Font::bold));
+        g.drawText (title, b.withHeight (kTitle).withTrimmedLeft (narrow ? 8 : 10), juce::Justification::centredLeft);
     };
     for (const auto& b : boxes_)
         frame (b.area, b.title);
