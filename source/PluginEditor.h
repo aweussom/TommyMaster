@@ -31,6 +31,7 @@ private:
     };
     void timerCallback() override;
     juce::Rectangle<int> meterArea() const;
+    void paintCurve (juce::Graphics&) const; // the parametric EQ's response
 
     PluginProcessor& processor_;
     tw::LookAndFeel look_;
@@ -39,4 +40,8 @@ private:
     PluginProcessor::Reading shown_;
     juce::ComboBox presets_; // the factory presets, top right
     juce::TooltipWindow tips_ { this };
+    std::array<juce::ComboBox, 2> peqTypes_; // bands 1 and 4: shelf or bell
+    std::array<std::unique_ptr<State::ComboBoxAttachment>, 2> peqTypeAttachments_;
+    fx::ParamEq::Settings shownPeq_ {};
+    bool shownPeqOn_ = false;
 };

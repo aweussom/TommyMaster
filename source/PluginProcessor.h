@@ -4,6 +4,7 @@
 #include "Presets.h"
 #include "Airwindows.h"
 #include "Eq.h"
+#include "ParamEq.h"
 #include "Loudness.h"
 #include "MasterLimiter.h"
 
@@ -17,9 +18,14 @@ inline constexpr const char *levelOn = "level_on", *levelTarget = "level_target"
                             *eqMidDb = "eq_mid_db", *eqMidQ = "eq_mid_q", *eqHighHz = "eq_high_hz", *eqHighDb = "eq_high_db",
                             *glueOn = "glue_on", *glueAmount = "glue_amount", *tapeOn = "tape_on", *tapeDrive = "tape_drive",
                             *airOn = "air_on", *airAmount = "air_amount", *louderOn = "louder_on", *louderDb = "louder_db",
-                            *limitOn = "limit_on", *limitCeiling = "limit_ceiling";
+                            *limitOn = "limit_on", *limitCeiling = "limit_ceiling",
+                            // the parametric EQ, as TommyFX's (same ids and names), after the EQ (2026-12-22)
+                            *peqOn = "peq_on", *peq1Type = "peq_1_type", *peq1Hz = "peq_1_hz", *peq1Db = "peq_1_db", *peq1Q = "peq_1_q",
+                            *peq2Hz = "peq_2_hz", *peq2Db = "peq_2_db", *peq2Q = "peq_2_q", *peq3Hz = "peq_3_hz", *peq3Db = "peq_3_db", *peq3Q = "peq_3_q",
+                            *peq4Type = "peq_4_type", *peq4Hz = "peq_4_hz", *peq4Db = "peq_4_db", *peq4Q = "peq_4_q";
 inline constexpr std::array all { levelOn, levelTarget, input, eqOn, eqLowCut, eqLowHz, eqLowDb, eqMidHz, eqMidDb, eqMidQ, eqHighHz, eqHighDb,
-    glueOn, glueAmount, tapeOn, tapeDrive, airOn, airAmount, louderOn, louderDb, limitOn, limitCeiling };
+    glueOn, glueAmount, tapeOn, tapeDrive, airOn, airAmount, louderOn, louderDb, limitOn, limitCeiling,
+    peqOn, peq1Type, peq1Hz, peq1Db, peq1Q, peq2Hz, peq2Db, peq2Q, peq3Hz, peq3Db, peq3Q, peq4Type, peq4Hz, peq4Db, peq4Q };
 /** Meters, not controls and not in `all`: the plug-in sets them as it plays, read-only for the host, never saved. After the controls. */
 inline constexpr const char *limitReduction = "limit_reduction", *levelGain = "level_gain", *meterMomentary = "meter_momentary",
                             *meterShort = "meter_short", *meterIntegrated = "meter_integrated", *meterTruePeak = "meter_true_peak";
@@ -68,12 +74,15 @@ public:
     Reading reading() const;
     /** The integrated reading starts again, as at the start of playing. From any thread. */
     void resetIntegrated() { resetAsked_ = true; }
+    /** The parametric EQ's bands as the controls stand now: for the panel's curve. */
+    fx::ParamEq::Settings peqSettings() const;
 
 private:
     void parameterValueChanged (int index, float) override;
     void parameterGestureChanged (int index, bool starting) override;
     static constexpr int kChunk = 512; // the Airwindows effects' buffers take at most this
-    static constexpr int kSections = 5; // eq, glue, tape, air, louder
+    static constexpr int kSections = 6; // eq, glue, tape, air, louder, peq; played in the order kOrder (peq right after eq)
+    static constexpr std::array<int, kSections> kOrder { 0, 5, 1, 2, 3, 4 };
     void apply();
     float get (const char* id) const { return raw_[size_t (std::find (ids::all.begin(), ids::all.end(), id) - ids::all.begin())]->load(); }
     bool on (const char* id) const { return get (id) > 0.5f; }
@@ -86,6 +95,7 @@ private:
     std::array<std::atomic<float>*, ids::all.size()> raw_ {};
     std::array<juce::RangedAudioParameter*, ids::meters.size()> meters_ {};
     fx::Eq eq_;
+    fx::ParamEq peq_;
     std::unique_ptr<AudioEffect> glue_, tape_, air_, louder_;                          // in use
     std::unique_ptr<AudioEffect> glueEmpty_, tapeEmpty_, airEmpty_, louderEmpty_;     // as made: copied over one switched on
     master::MasterLimiter limit_;

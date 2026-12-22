@@ -280,7 +280,7 @@ TEST_CASE ("The meters are read-only, never saved, and switched sections never c
     auto tone = [clock] (int) { const float x = 0.1f * float (std::sin (2 * kPi * 220 * (*clock)++ / kRate)); return std::pair { x, x }; };
     run (q, 2, tone);
     float jump = 0;
-    for (const auto* id : { ids::eqOn, ids::glueOn, ids::tapeOn, ids::airOn, ids::louderOn, ids::limitOn })
+    for (const auto* id : { ids::eqOn, ids::glueOn, ids::tapeOn, ids::airOn, ids::louderOn, ids::limitOn, ids::peqOn })
         for (const float v : { 0.0f, 1.0f, 0.0f, 1.0f })
         {
             set (q, id, v);
@@ -289,6 +289,34 @@ TEST_CASE ("The meters are read-only, never saved, and switched sections never c
                 jump = std::max (jump, std::abs (o.l[i] - o.l[i - 1]));
         }
     CHECK (jump < 0.1f); // the tone moves at most 0.1 * 2 pi * 220 / 48000 = 0.003 a sample; saturation adds some, a click far more
+}
+
+TEST_CASE ("The parametric EQ: off in every preset; on, a bell raises its own frequency and leaves the rest")
+{
+    PluginProcessor p;
+    for (int i = 0; i < p.getNumPrograms(); ++i)
+    {
+        p.chooseFactory (i);
+        CHECK (meter (p, ids::peqOn) == 0);
+    }
+    auto level = [] (double hz, bool peq) {
+        PluginProcessor q;
+        for (const auto* id : { ids::levelOn, ids::glueOn, ids::tapeOn, ids::airOn, ids::louderOn, ids::limitOn })
+            set (q, id, 0);
+        set (q, ids::peqOn, peq ? 1.0f : 0.0f);
+        set (q, ids::peq2Hz, 1000);
+        set (q, ids::peq2Db, 6);
+        set (q, ids::peq2Q, 1);
+        q.prepareToPlay (kRate, 256);
+        const auto o = run (q, 1, [hz] (int i) { const float x = 0.1f * float (std::sin (2 * kPi * hz * i / kRate)); return std::pair { x, x }; });
+        double sum = 0;
+        for (size_t i = o.l.size() / 2; i < o.l.size(); ++i)
+            sum += double (o.l[i]) * o.l[i];
+        return 10 * std::log10 (sum / double (o.l.size() / 2));
+    };
+    CHECK (level (1000, true) - level (1000, false) == Approx (6).margin (0.1));
+    CHECK (level (100, true) - level (100, false) == Approx (0).margin (0.2));
+    CHECK (level (10000, true) - level (10000, false) == Approx (0).margin (0.2));
 }
 
 TEST_CASE ("Load", "[.cpu]")
@@ -313,6 +341,8 @@ juce::String parameterTable()
         juce::String values = q->getLabel();
         if (dynamic_cast<juce::AudioParameterBool*> (q) != nullptr)
             values = "off | on";
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (q))
+            values = choice->choices.joinIntoString (" | ");
         const bool isMeter = std::find_if (ids::meters.begin(), ids::meters.end(), [&] (const char* m) { return q->getParameterID() == m; }) != ids::meters.end();
         out << q->getParameterID() << "\t" << q->getName (100) << "\t" << range.start << "\t" << range.end << "\t" << q->convertFrom0to1 (q->getDefaultValue())
             << "\t" << values << "\t\t" << (isMeter ? "meter" : "") << "\n";

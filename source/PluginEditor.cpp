@@ -4,9 +4,13 @@
 namespace
 {
 // a grid of four columns: the auto level and the limiter on top; the equalizer's two rows; glue, tape, air and louder side by side. The
-// loudness meters stand to the right, the whole height.
+// loudness meters stand to the right, the whole height, and right of them the parametric EQ: its curve, then a column per band. Wider,
+// not taller: the window is shown in a panel about 640 px high (KompEaze, 2026-12-22).
 constexpr int kMargin = 12, kTop = 48, kCell = 92, kRow = 104, kTitle = 26, kGap = 8, kMeterWidth = 190;
-constexpr int kControlsWidth = 4 * kCell + 3 * kGap, kWidth = 2 * kMargin + kControlsWidth + kGap + kMeterWidth;
+constexpr int kPeqColumn = 72, kPeqGap = 4, kPeqPad = 8, kPeqWidth = 4 * kPeqColumn + 3 * kPeqGap + 2 * kPeqPad, kCurveHeight = 128, kTypeRow = 26;
+constexpr int kControlsWidth = 4 * kCell + 3 * kGap, kPeqX = kMargin + kControlsWidth + kGap + kMeterWidth + kGap;
+constexpr int kWidth = kPeqX + kPeqWidth + kMargin;
+constexpr double kCurveDb = 18; // the curve's scale: as far as a band goes
 
 struct BoxPlace
 {
@@ -52,6 +56,39 @@ juce::Rectangle<int> cell (int x, int y)
     const int top = kTop + kTitle + y * kRow + (y >= 1 ? kTitle + kGap : 0) + (y >= 3 ? kTitle + kGap : 0);
     return { kMargin + x * (kCell + kGap), top, kCell, kRow - 4 };
 }
+/** The parametric EQ's box, the curve in it, and a band's place: row 0 is its type, 1 to 3 its frequency, gain and Q. */
+juce::Rectangle<int> peqBox (int height) { return { kPeqX, kTop, kPeqWidth, height - kMargin - kTop }; }
+juce::Rectangle<int> curveArea (int height) { return peqBox (height).reduced (kPeqPad, 0).withTrimmedTop (kTitle).withHeight (kCurveHeight); }
+juce::Rectangle<int> peqCell (int height, int band, int row)
+{
+    const auto b = peqBox (height);
+    const int x = b.getX() + kPeqPad + band * (kPeqColumn + kPeqGap), top = b.getY() + kTitle + kCurveHeight + 6;
+    if (row == 0)
+        return { x, top, kPeqColumn, kTypeRow - 4 };
+    const int rowHeight = (b.getBottom() - 4 - (top + kTypeRow)) / 3;
+    return { x, top + kTypeRow + (row - 1) * rowHeight, kPeqColumn, rowHeight - 4 };
+}
+struct PeqKnob
+{
+    const char *id, *name, *help;
+    int band, row;
+};
+constexpr PeqKnob kPeqKnobs[] {
+    { ids::peq1Hz, "Freq", "Band 1's frequency.", 0, 1 },
+    { ids::peq1Db, "Gain", "Raises or lowers band 1.", 0, 2 },
+    { ids::peq1Q, "Q", "Band 1's width: higher is narrower. For a shelf, how steep: 0.71 is the usual.", 0, 3 },
+    { ids::peq2Hz, "Freq", "Band 2's frequency: the middle of its bell.", 1, 1 },
+    { ids::peq2Db, "Gain", "Raises or lowers band 2.", 1, 2 },
+    { ids::peq2Q, "Q", "Band 2's width: higher is narrower.", 1, 3 },
+    { ids::peq3Hz, "Freq", "Band 3's frequency: the middle of its bell.", 2, 1 },
+    { ids::peq3Db, "Gain", "Raises or lowers band 3.", 2, 2 },
+    { ids::peq3Q, "Q", "Band 3's width: higher is narrower.", 2, 3 },
+    { ids::peq4Hz, "Freq", "Band 4's frequency.", 3, 1 },
+    { ids::peq4Db, "Gain", "Raises or lowers band 4.", 3, 2 },
+    { ids::peq4Q, "Q", "Band 4's width: higher is narrower. For a shelf, how steep: 0.71 is the usual.", 3, 3 },
+};
+constexpr int kHeight = kTop + kTitle + 3 * kRow + 2 * (kTitle + kGap) + kRow - 4 + 4 + kMargin; // cell (0, 3)'s bottom, as before
+
 juce::Rectangle<int> box (const BoxPlace& b)
 {
     const auto first = cell (b.x, b.y), last = cell (b.x + b.columns - 1, b.y + b.rows - 1);
@@ -84,6 +121,40 @@ PluginEditor::PluginEditor (PluginProcessor& p) : AudioProcessorEditor (p), proc
         s.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
         s.setBounds (cell (k.x, k.y).reduced (4, 0));
     }
+    // the parametric EQ: a box of its own, right of the meters
+    {
+        auto& made = boxes_.emplace_back (Box { "PARAMETRIC EQ", peqBox (kHeight), std::make_unique<juce::ToggleButton>(), nullptr });
+        made.on->setTooltip ("Four bands over 20 Hz to 20 kHz, after the EQUALIZER: the outer two a shelf or a bell, the inner two bells. "
+                             "A band at 0 dB does nothing. The curve: what the four do together.");
+        addAndMakeVisible (*made.on);
+        made.onAttachment = std::make_unique<State::ButtonAttachment> (p.state, ids::peqOn, *made.on);
+    }
+    for (const auto& k : kPeqKnobs)
+    {
+        auto& made = knobs_.emplace_back (Knob { std::make_unique<juce::Slider> (juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow), nullptr, k.name });
+        auto& s = *made.slider;
+        s.setName (juce::String ("PEQ ") + juce::String (k.band + 1) + " " + k.name);
+        s.setTooltip (k.help);
+        s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        s.setColour (juce::Slider::textBoxTextColourId, tw::colours::dim);
+        addAndMakeVisible (s);
+        made.attachment = std::make_unique<State::SliderAttachment> (p.state, k.id, s);
+        auto* parameter = p.state.getParameter (k.id);
+        s.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
+        s.setBounds (peqCell (kHeight, k.band, k.row));
+    }
+    for (size_t i = 0; i < peqTypes_.size(); ++i)
+    {
+        auto& c = peqTypes_[i];
+        c.addItemList (i == 0 ? juce::StringArray { "1 Shelf", "1 Bell" } : juce::StringArray { "4 Shelf", "4 Bell" }, 1);
+        c.setTooltip (i == 0 ? "Band 1: a low shelf (all below the frequency) or a bell (around it)."
+                             : "Band 4: a high shelf (all above the frequency) or a bell (around it).");
+        addAndMakeVisible (c);
+        peqTypeAttachments_[i] = std::make_unique<State::ComboBoxAttachment> (p.state, i == 0 ? ids::peq1Type : ids::peq4Type, c);
+        c.setBounds (peqCell (kHeight, i == 0 ? 0 : 3, 0));
+    }
+    shownPeq_ = p.peqSettings();
+    shownPeqOn_ = p.state.getRawParameterValue (ids::peqOn)->load() > 0.5f;
     for (int i = 0; i < p.getNumPrograms(); ++i)
         presets_.addItem (p.getProgramName (i), i + 1);
     presets_.setSelectedId (p.getCurrentProgram() + 1, juce::dontSendNotification);
@@ -93,7 +164,7 @@ PluginEditor::PluginEditor (PluginProcessor& p) : AudioProcessorEditor (p), proc
             processor_.chooseFactory (presets_.getSelectedId() - 1);
     };
     addAndMakeVisible (presets_);
-    setSize (kWidth, cell (0, 3).getBottom() + 4 + kMargin);
+    setSize (kWidth, kHeight);
     shown_ = processor_.reading();
     startTimerHz (30);
 }
@@ -114,6 +185,14 @@ void PluginEditor::timerCallback()
 {
     if (presets_.getSelectedId() != processor_.getCurrentProgram() + 1) // the host chose one
         presets_.setSelectedId (processor_.getCurrentProgram() + 1, juce::dontSendNotification);
+    const auto peq = processor_.peqSettings();
+    const bool peqOn = processor_.state.getRawParameterValue (ids::peqOn)->load() > 0.5f;
+    if (!(peq == shownPeq_) || peqOn != shownPeqOn_)
+    {
+        shownPeq_ = peq;
+        shownPeqOn_ = peqOn;
+        repaint (curveArea (getHeight()));
+    }
     const auto now = processor_.reading();
     auto moved = [] (float a, float b) { return std::abs (a - b) > 0.05f; };
     if (moved (now.reduction, shown_.reduction) || moved (now.gain, shown_.gain) || moved (now.momentary, shown_.momentary) || moved (now.shortTerm, shown_.shortTerm)
@@ -220,5 +299,52 @@ void PluginEditor::paint (juce::Graphics& g)
     small (5, "Limiter", reductionText (shown_.reduction));
     g.setColour (dim);
     g.setFont (juce::FontOptions (11.5f));
-    g.drawFittedText ("Integrated: since playing started. A click here starts it again.", row (m.getHeight() - 44, 36), juce::Justification::centredLeft, 3);
+    g.drawFittedText ("Integrated: the average loudness since you pressed Play. Click here to reset it.", row (m.getHeight() - 44, 36),
+                      juce::Justification::centredLeft, 3);
+
+    // the parametric EQ: the band numbers over their columns (2 and 3 are always bells), and the curve
+    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    for (int band = 0; band < 4; ++band)
+        if (band == 1 || band == 2)
+        {
+            g.setColour (dim);
+            g.drawText (juce::String (band + 1) + " Bell", peqCell (getHeight(), band, 0), juce::Justification::centred);
+        }
+    paintCurve (g);
+}
+
+void PluginEditor::paintCurve (juce::Graphics& g) const
+{
+    using namespace tw::colours;
+    const auto r = curveArea (getHeight()).toFloat();
+    g.setColour (module);
+    g.fillRoundedRectangle (r, 3.0f);
+    auto x = [&] (double hz) { return r.getX() + r.getWidth() * float (std::log (hz / 20) / std::log (1000.0)); };
+    auto y = [&] (double db) { return r.getCentreY() - r.getHeight() * 0.5f * float (std::clamp (db, -kCurveDb, kCurveDb) / kCurveDb) * 0.92f; };
+    g.setColour (panelEdge);
+    for (const double hz : { 100.0, 1000.0, 10000.0 })
+        g.drawVerticalLine (juce::roundToInt (x (hz)), r.getY(), r.getBottom());
+    for (const double db : { -12.0, 12.0 })
+        g.drawHorizontalLine (juce::roundToInt (y (db)), r.getX(), r.getRight());
+    g.setColour (dim);
+    g.drawHorizontalLine (juce::roundToInt (y (0)), r.getX(), r.getRight());
+    g.setFont (juce::FontOptions (10.5f));
+    g.drawText ("100", juce::Rectangle<float> (x (100) + 2, r.getBottom() - 14, 30, 12), juce::Justification::centredLeft);
+    g.drawText ("1k", juce::Rectangle<float> (x (1000) + 2, r.getBottom() - 14, 30, 12), juce::Justification::centredLeft);
+    g.drawText ("10k", juce::Rectangle<float> (x (10000) + 2, r.getBottom() - 14, 30, 12), juce::Justification::centredLeft);
+    g.drawText ("+12", juce::Rectangle<float> (r.getX() + 3, y (12) - 13, 30, 12), juce::Justification::centredLeft);
+    g.drawText ("-12", juce::Rectangle<float> (r.getX() + 3, y (-12) + 1, 30, 12), juce::Justification::centredLeft);
+
+    fx::ParamEq eq; // a copy for drawing, never the one that plays
+    eq.prepare (48000);
+    eq.set (shownPeq_, true);
+    juce::Path path;
+    for (int i = 0; i <= int (r.getWidth()); ++i)
+    {
+        const double hz = 20 * std::pow (1000.0, i / double (r.getWidth()));
+        const float px = r.getX() + float (i), py = y (eq.responseDb (hz));
+        i == 0 ? path.startNewSubPath (px, py) : path.lineTo (px, py);
+    }
+    g.setColour (shownPeqOn_ ? accent : dim);
+    g.strokePath (path, juce::PathStrokeType (shownPeqOn_ ? 2.0f : 1.2f));
 }

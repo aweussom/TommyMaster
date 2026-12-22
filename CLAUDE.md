@@ -14,4 +14,5 @@
 - The limiter's ceiling holds between the samples (a test checks at eight times the rate). The latency is the same on or off.
 - Loudness follows ITU-R BS.1770 / EBU R128 (a test: a 997 Hz sine at full scale on both sides is 0 LUFS).
 - `source/Eq.h` is TommyFX's: change both.
+- `source/ParamEq.h` is TommyFX's too, plus `responseDb` for the panel's curve: change both. The panel grows wider, not taller: KompEaze shows it in a panel about 640 px high (938 x 570 since 2026-12-22).
 - Tests open no sound card: `common/build.ps1 effects/TommyMaster -Test`.
