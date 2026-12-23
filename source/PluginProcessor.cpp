@@ -11,6 +11,8 @@ constexpr double kLevelLow = -12, kLevelHigh = 24; // dB: how far the leveller g
 constexpr double kDeadBand = 0.25;        // dB: closer than this to the gain it wants, it leaves the level alone
 constexpr double kUpPerBlock = 0.1, kDownPerBlock = 0.2; // dB per 100 ms at most once it knows the song: up 1 dB a second, down 2
 constexpr double kStartPerBlock = 0.6;    // dB per 100 ms in the first 3 s of sound: it finds the level quickly, then holds it
+constexpr double kStartDownPerBlock = 1.5; // dB per 100 ms down in those first 3 s: a song far louder than the gain it found comes down at once
+constexpr double kNewSong = 12;          // LU: input this far over what the leveller has learned is a new song, not a louder bar: learn again
 constexpr double kChainSeconds = 10;      // what the chain takes, averaged this long
 constexpr double kHoldAbove = 6;          // dB the chain takes off the level it was given (saturation and limiting): more, and it raises no further
 
@@ -239,8 +241,11 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     if (auto* head = getPlayHead())
         if (const auto position = head->getPosition())
             playing = position->getIsPlaying();
-    if ((playing && !wasPlaying_) || resetAsked_.exchange (false)) // a piece starts: its integrated loudness starts again
+    if ((playing && !wasPlaying_) || resetAsked_.exchange (false)) // a piece starts: its integrated loudness starts again, and the leveller
+    {                                                               // learns it afresh from the gain it has (a quiet piece before can leave it high)
         out_.resetIntegrated();
+        historyCount_ = historyAt_ = 0;
+    }
     wasPlaying_ = playing;
     apply();
 
@@ -314,6 +319,16 @@ void PluginProcessor::level (int)
     const double inNow = in_.momentary();
     if (inNow < kQuiet) // a pause or the end: hold, so the next sound does not come in too loud
         return;
+    // far louder than all it has learned: a new song after a quiet one, in a host that keeps the plug-in between songs and has no transport
+    // start to tell (the band came in some 10 dB over the target, on the limiter for seconds). Learn it afresh, which also brings it down fast
+    if (historyCount_ >= 30)
+    {
+        double sum = 0;
+        for (int i = 0; i < historyCount_; ++i)
+            sum += history_[size_t (i)];
+        if (inNow > -0.691 + 10 * std::log10 (sum / historyCount_) + kNewSong)
+            historyCount_ = historyAt_ = 0;
+    }
     history_[size_t (historyAt_)] = std::pow (10.0, (inNow + 0.691) / 10);
     historyAt_ = (historyAt_ + 1) % kHistory;
     historyCount_ = std::min (historyCount_ + 1, kHistory);
@@ -341,7 +356,7 @@ void PluginProcessor::level (int)
     if (std::abs (want - levelDb_) < kDeadBand)
         return;
     const bool start = historyCount_ < 30;
-    levelDb_ = std::clamp (levelDb_ + std::clamp (want - levelDb_, -(start ? kStartPerBlock : kDownPerBlock), start ? kStartPerBlock : kUpPerBlock),
+    levelDb_ = std::clamp (levelDb_ + std::clamp (want - levelDb_, -(start ? kStartDownPerBlock : kDownPerBlock), start ? kStartPerBlock : kUpPerBlock),
                            kLevelLow, kLevelHigh);
 }
 

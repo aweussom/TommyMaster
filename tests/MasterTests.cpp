@@ -251,6 +251,32 @@ TEST_CASE ("The auto level alone does not ride the music: quiet parts stay quiet
     }
 }
 
+TEST_CASE ("A loud band after a quiet piece and a quiet intro comes in near the target, not pinned to the limiter")
+{
+    // in a host that keeps the plug-in between songs: a quiet piece leaves the auto level well up (it holds in pauses, by design), the
+    // next song opens near silence and then the whole band comes in. Before the fix the band came in about 10 dB over the target and stayed
+    // on the limiter for seconds while the gain came down at 2 dB a second. From half a second after the band comes in, at most 3 LU over
+    PluginProcessor p;
+    p.prepareToPlay (kRate, 480);
+    const double target = meter (p, ids::levelTarget);
+    run (p, 40, band (-30, 9), 480);        // the quiet piece before
+    CHECK (meter (p, ids::levelGain) > 8);  // it raised it
+    run (p, 5, silence(), 480);             // between the songs
+    auto intro = band (-54, 3), full = band (-16, 5);
+    int clock = 0;
+    const int startsAt = int (3 * kRate);
+    const auto o = run (p, 9, [&] (int) { const int i = clock++; return i < startsAt ? intro (i) : full (i - startsAt); }, 480);
+    for (double from = 3.5; from + 1 <= 9; from += 0.5)
+    {
+        master::Loudness m;
+        m.prepare (kRate);
+        const auto a = size_t (from * kRate);
+        m.process (o.l.data() + a, o.r.data() + a, int (kRate));
+        INFO ("at " << from << " s: out " << m.momentary() << " LUFS, target " << target);
+        CHECK (m.momentary() < target + 3);
+    }
+}
+
 TEST_CASE ("The meters are read-only, never saved, and switched sections never click")
 {
     PluginProcessor p;
