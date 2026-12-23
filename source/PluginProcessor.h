@@ -109,6 +109,8 @@ private:
     // to the level on average: no loop around a 3 s output reading, which rode the song's own verses and phrases (TODONT.md)
     static constexpr int kHistory = 300;
     std::array<double, kHistory> history_ {};          // the input's 400 ms power, one per 100 ms block with sound
+    double learned_ = -70;                             // the input's level as the leveller last reckoned it (gated, LUFS)
+    int overFor_ = 0;                                  // blocks running that looked like a new, louder song
     int historyAt_ = 0, historyCount_ = 0;
     double chainDb_ = 0;                                // out minus (in + gain), slowly averaged: what tape, NC-17 and limiter take (negative) or add
     std::array<float, kSections> fade_ {};

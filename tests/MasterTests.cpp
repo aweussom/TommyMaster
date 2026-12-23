@@ -256,11 +256,13 @@ TEST_CASE ("A loud band after a quiet piece and a quiet intro comes in near the 
     // in a host that keeps the plug-in between songs: a quiet piece leaves the auto level well up (it holds in pauses, by design), the
     // next song opens near silence and then the whole band comes in. Before the fix the band came in about 10 dB over the target and stayed
     // on the limiter for seconds while the gain came down at 2 dB a second. From half a second after the band comes in, at most 3 LU over
+    for (const double before : { -30.0, -26.0, -23.0 }) // the piece before: 14, 10 and 7 dB under the band
+    {
     PluginProcessor p;
     p.prepareToPlay (kRate, 480);
     const double target = meter (p, ids::levelTarget);
-    run (p, 40, band (-30, 9), 480);        // the quiet piece before
-    CHECK (meter (p, ids::levelGain) > 8);  // it raised it
+    run (p, 40, band (before, 9), 480);     // the quiet piece before
+    CHECK (meter (p, ids::levelGain) > 4);  // it raised it
     run (p, 5, silence(), 480);             // between the songs
     auto intro = band (-54, 3), full = band (-16, 5);
     int clock = 0;
@@ -272,8 +274,11 @@ TEST_CASE ("A loud band after a quiet piece and a quiet intro comes in near the 
         m.prepare (kRate);
         const auto a = size_t (from * kRate);
         m.process (o.l.data() + a, o.r.data() + a, int (kRate));
-        INFO ("at " << from << " s: out " << m.momentary() << " LUFS, target " << target);
-        CHECK (m.momentary() < target + 3);
+        INFO ("piece before at " << before << " dB, at " << from << " s: out " << m.momentary() << " LUFS, target " << target);
+        // 7 dB under is near what a song's own loud and quiet parts can be: there it does not relearn, and the gain comes down at its
+        // usual 2 dB a second, from at most some 4 LU over
+        CHECK (m.momentary() < target + (before > -24 ? 4.5 : 3));
+    }
     }
 }
 
