@@ -282,6 +282,50 @@ TEST_CASE ("A loud band after a quiet piece and a quiet intro comes in near the 
     }
 }
 
+TEST_CASE ("Off through a quiet intro and on as the band comes in: the band comes in at the target, whatever the piece before left")
+{
+    // a host that knows its song switches the auto level off before the piece and on as the band comes in. Off, the gain goes back to
+    // as it came (at once at the piece's start); on, it learns the band afresh and does not carry the quiet intro's or the last piece's gain
+    for (const bool transport : { true, false }) // a start of play, or none (an offline render that keeps the plug-in): silence between
+    {
+        PluginProcessor p;
+        p.prepareToPlay (kRate, 480);
+        const double target = meter (p, ids::levelTarget);
+        run (p, 40, band (-30, 9), 480); // a quiet piece: the gain well up
+        CHECK (meter (p, ids::levelGain) > 10);
+        set (p, ids::levelOn, 0);
+        run (p, 1, silence(), 480);
+        if (transport)
+            p.resetIntegrated();
+        auto intro = band (-54, 3), full = band (-16, 5);
+        int clock = 0;
+        const int startsAt = int (3 * kRate);
+        Out o;
+        auto source = [&] (int) { const int i = clock++; return i < startsAt ? intro (i) : full (i - startsAt); };
+        auto add = [&] (const Out& part) { o.l.insert (o.l.end(), part.l.begin(), part.l.end()), o.r.insert (o.r.end(), part.r.begin(), part.r.end()); };
+        add (run (p, 3, source, 480));
+        CHECK (std::abs (meter (p, ids::levelGain)) < 0.3f); // the intro as it came
+        set (p, ids::levelOn, 1);
+        add (run (p, 9, source, 480));
+        // the band's verse runs to 11 s here (its chorus, 4.4 dB up, is the music, not the gain): from the band's first second, at most 2 LU over
+        for (double from = 3.0; from + 1 <= 11; from += 0.5)
+        {
+            master::Loudness m;
+            m.prepare (kRate);
+            const auto a = size_t (from * kRate);
+            m.process (o.l.data() + a, o.r.data() + a, int (kRate));
+            INFO ((transport ? "a start of play" : "no start of play") << ", at " << from << " s: out " << m.momentary() << " LUFS, target " << target);
+            CHECK (m.momentary() < target + 2);
+        }
+        // and it found the band: the gain within 1.5 dB of what a copy that heard only the band settles on
+        PluginProcessor only;
+        only.prepareToPlay (kRate, 480);
+        run (only, 9, band (-16, 5), 480);
+        INFO ("gain " << meter (p, ids::levelGain) << " dB, the band alone " << meter (only, ids::levelGain) << " dB");
+        CHECK (std::abs (meter (p, ids::levelGain) - meter (only, ids::levelGain)) < 1.5f);
+    }
+}
+
 TEST_CASE ("The meters are read-only, never saved, and switched sections never click")
 {
     PluginProcessor p;

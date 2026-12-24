@@ -247,6 +247,11 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     {                                                               // learns it afresh from the gain it has (a quiet piece before can leave it high)
         out_.resetIntegrated();
         historyCount_ = historyAt_ = 0;
+        if (!on (ids::levelOn)) // off as the piece starts: as it came from the first sample, not still at the last piece's gain
+        {
+            levelDb_ = 0;
+            gain_.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (get (ids::input)));
+        }
     }
     wasPlaying_ = playing;
     apply();
@@ -313,12 +318,16 @@ void PluginProcessor::level (int)
 {
     // every 100 ms. Feed-forward: the gain is the target less the INPUT's loudness over the last 30 s (gated as R128's integrated, so quiet
     // passages weigh little), less what the chain itself does to the level. Verses, choruses and phrases do not move it; a quieter song does
+    const double inNow = in_.momentary();
     if (!on (ids::levelOn))
     {
-        levelDb_ += std::clamp (-levelDb_, -kDownPerBlock, kDownPerBlock); // back to as it came
+        // back to as it came: at once in silence (nothing to hear jump), else 2 dB a second. Switched on again, it learns afresh from there:
+        // a host that knows its song (an intro near silence, then the band) switches it on as the band comes in, and nothing learnt from
+        // the intro or the song before leaves the band too loud
+        levelDb_ = inNow < kQuiet ? 0.0 : levelDb_ + std::clamp (-levelDb_, -kDownPerBlock, kDownPerBlock);
+        historyCount_ = historyAt_ = overFor_ = 0;
         return;
     }
-    const double inNow = in_.momentary();
     if (inNow < kQuiet) // a pause or the end: hold, so the next sound does not come in too loud
         return;
     // far louder than all it has learned: a new song after a quiet one, in a host that keeps the plug-in between songs and has no transport
