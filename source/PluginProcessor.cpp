@@ -39,7 +39,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout layout()
                 .withCategory (kind) // VST3: read-only
                 .withStringFromValueFunction ([unit = String (unit)] (float v, int) { return String (v, 1) + " " + unit; })));
     };
-    toggle (ids::levelOn, "Auto Level", true);
+    toggle (ids::levelOn, "Auto Level", false); // off unless switched on (the user, 2026-12-24): a host or the user turns it on
     number (ids::levelTarget, "Auto Level Target", -16, -6, -11, "LUFS", 1); // -11: the user by ear, 2026-12-19
     number (ids::input, "Input", -24, 24, 0, "dB", 1);
     // the parametric EQ: TommyFX's, the same ids, names and ranges, and a low cut. Off, as every preset leaves it

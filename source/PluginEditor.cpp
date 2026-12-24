@@ -18,7 +18,7 @@ struct BoxPlace
 };
 constexpr BoxPlace kBoxes[] {
     { "AUTO LEVEL", ids::levelOn, "Brings the whole mix to the target loudness, slowly, as it plays: every style as loud as the next. "
-                                  "Off, Input alone sets the level.", 0, 0, 2, 1 },
+                                  "Off to begin with. Off, Input alone sets the level.", 0, 0, 2, 1 },
     { "LIMITER", ids::limitOn, "Last of all: nothing goes above the ceiling, between the samples either (true peak). The sound comes about "
                                "3 ms late. The bar: how much it takes, now.", 2, 0, 2, 1 },
     { "PARAMETRIC EQ", ids::peqOn, "A low cut and four bands over 20 Hz to 20 kHz, for the whole mix: bands 1 and 4 a shelf or a bell, 2 and 3 "

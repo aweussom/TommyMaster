@@ -10,7 +10,7 @@ and lets nothing out above the ceiling. GPL-3.0-or-later.
 
 | | |
 |---|---|
-| Auto level | Brings the mix to a target loudness, from the input's loudness over the last 30 s (so verses and choruses keep their difference): -11 LUFS to begin with (-9 is as loud as most records; streaming services play at -14). Holds still in pauses. Off, it goes back to 0 dB (at once in silence or when play starts); switched on, it learns afresh: a host that knows its song can keep it off through a quiet intro and switch it on as the band comes in. Stops pushing when the chain already takes 6 dB off: past that, louder in is only flatter. |
+| Auto level | Off to begin with, in every preset too: the user or the host switches it on. Brings the mix to a target loudness, from the input's loudness over the last 30 s (so verses and choruses keep their difference): -11 LUFS to begin with (-9 is as loud as most records; streaming services play at -14). Holds still in pauses. Off, it goes back to 0 dB (at once in silence or when play starts); switched on, it learns afresh: a host that knows its song can keep it off through a quiet intro and switch it on as the band comes in. Stops pushing when the chain already takes 6 dB off: past that, louder in is only flatter. |
 | Input | The level in, before everything; the auto level adds to it. |
 | Parametric EQ | A low cut and four bands over 20 Hz to 20 kHz: bands 1 and 4 a shelf or a bell, 2 and 3 bells, each with frequency, gain and Q; a curve shows what they do together. TommyFX's PEQ, with the same control names, plus the low cut. Off to begin with. |
 | Glue | Airwindows ButterComp2: a gentle compressor that holds the mix together. |
@@ -20,8 +20,8 @@ and lets nothing out above the ceiling. GPL-3.0-or-later.
 | Limiter | Last: no peak above the ceiling (-1 dBTP), between the samples either (true peak, four times the rate). 3 ms look-ahead; it lets go quickly after a short peak and slowly when it has been holding a loud passage. |
 
 Presets (the menu top right, and the host's programs; `docs/TommyMaster-presets.tsv`): **Loud (-9)**, **Moderate (-11)** as it starts,
-**Streaming (-14)** (no NC-17: services turn it down to -14 anyway), **Limiter Only** (auto level and limiter, the sound untouched) and
-**Gentle** (-12, less glue and tape, no NC-17). A preset sets every control.
+**Streaming (-14)** (no NC-17: services turn it down to -14 anyway), **Limiter Only** (only the limiter, the sound untouched) and
+**Gentle** (-12, less glue and tape, no NC-17). A preset sets every control, the auto level too: off (a target only counts once it is switched on).
 
 The panel shows the loudness (short-term, momentary, integrated since playing started), the true peak, what the auto level gives and what
 the limiter takes. A host that draws its own panel can read the same as read-only parameters: `limit_reduction`, `level_gain`,

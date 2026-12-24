@@ -159,6 +159,7 @@ TEST_CASE ("The master: as loud as the target, never above the ceiling, whatever
     for (const double in : { -24.0, -12.0, 0.0 })
     {
         PluginProcessor p;
+        set (p, ids::levelOn, 1); // off by default
         p.prepareToPlay (kRate, 256);
         const auto o = run (p, 60, band (in));
         const double out = lufs (o, 40), tp = truePeakDb (o, size_t (40 * kRate));
@@ -207,6 +208,7 @@ TEST_CASE ("Off, the limiter only delays; on, its ceiling holds for samples and 
 TEST_CASE ("The auto level holds still in a pause, and comes back to the music without a jump")
 {
     PluginProcessor p;
+    set (p, ids::levelOn, 1); // off by default
     p.prepareToPlay (kRate, 256);
     run (p, 40, band (-24));
     const float before = meter (p, ids::levelGain);
@@ -227,6 +229,7 @@ TEST_CASE ("The auto level alone does not ride the music: quiet parts stay quiet
     for (const auto c : { Case { "verse and chorus", 0, 1 }, Case { "2 s phrases, 10 dB apart", 2, 0.316 } })
     {
         PluginProcessor p;
+        set (p, ids::levelOn, 1); // off by default
         for (const auto* id : { ids::glueOn, ids::tapeOn, ids::airOn, ids::louderOn, ids::limitOn })
             set (p, id, 0);
         p.prepareToPlay (kRate, 256);
@@ -259,6 +262,7 @@ TEST_CASE ("A loud band after a quiet piece and a quiet intro comes in near the 
     for (const double before : { -30.0, -26.0, -23.0 }) // the piece before: 14, 10 and 7 dB under the band
     {
     PluginProcessor p;
+    set (p, ids::levelOn, 1); // off by default
     p.prepareToPlay (kRate, 480);
     const double target = meter (p, ids::levelTarget);
     run (p, 40, band (before, 9), 480);     // the quiet piece before
@@ -289,6 +293,7 @@ TEST_CASE ("Off through a quiet intro and on as the band comes in: the band come
     for (const bool transport : { true, false }) // a start of play, or none (an offline render that keeps the plug-in): silence between
     {
         PluginProcessor p;
+        set (p, ids::levelOn, 1); // off by default
         p.prepareToPlay (kRate, 480);
         const double target = meter (p, ids::levelTarget);
         run (p, 40, band (-30, 9), 480); // a quiet piece: the gain well up
@@ -319,6 +324,7 @@ TEST_CASE ("Off through a quiet intro and on as the band comes in: the band come
         }
         // and it found the band: the gain within 1.5 dB of what a copy that heard only the band settles on
         PluginProcessor only;
+        set (only, ids::levelOn, 1); // off by default
         only.prepareToPlay (kRate, 480);
         run (only, 9, band (-16, 5), 480);
         INFO ("gain " << meter (p, ids::levelGain) << " dB, the band alone " << meter (only, ids::levelGain) << " dB");
@@ -400,6 +406,7 @@ TEST_CASE ("The parametric EQ: off in every preset; on, a bell raises its own fr
 TEST_CASE ("Load", "[.cpu]")
 {
     PluginProcessor p;
+    set (p, ids::levelOn, 1); // off by default
     p.prepareToPlay (kRate, 256);
     const auto o = run (p, 20, band (-12));
     WARN ("all on: " << 100 * o.load << " % of one core");
@@ -513,6 +520,7 @@ TEST_CASE ("Every factory preset names real controls, in range, and sets every c
 TEST_CASE ("A picture of the panel", "[.snapshot]")
 {
     PluginProcessor p;
+    set (p, ids::levelOn, 1); // off by default
     p.prepareToPlay (kRate, 256);
     run (p, 20, band (-18));
     std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());

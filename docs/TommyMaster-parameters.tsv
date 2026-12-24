@@ -1,5 +1,5 @@
 id	name	min	max	default	unit or values	longest tail s	read-only
-level_on	Auto Level	0	1	1	off | on		
+level_on	Auto Level	0	1	0	off | on		
 level_target	Auto Level Target	-16	-6	-11	LUFS		
 input	Input	-24	24	0	dB		
 peq_on	PEQ	0	1	0	off | on		
